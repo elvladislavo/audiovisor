@@ -7,8 +7,8 @@
 // character:
 //   • joint  = any Object3D whose local position/rotation changes over time (= what the animator moves)
 //   • body   = a joint that carries visible meshes (meshes belong to their nearest moving ancestor)
-//   • shapes = each body's meshes as boxes in the body's frame (largest few kept; outlines/sprites/points skipped)
-//   • tracks = every body's world pose at every frame (rig.py derives joint types, axes, limits and velocities)
+//   • shapes = each body's meshes as boxes or ellipsoids (round meshes) in the body's frame (largest few kept)
+//   • tracks = every body's world pose at every frame: x y z qx qy qz qw visible scale (rig.py derives joints from them)
 //   • static = non-moving meshes near the bodies at --at (floors, benches, ramps, trees…) as oriented boxes
 // Bodies are addressed by their child-index path from the scene root, which is stable because scenes are deterministic.
 import http from 'node:http';
@@ -114,8 +114,12 @@ const data = await page.evaluate(({ AT, FPS, FORCE }) => {
       const pa = g.attributes.position, p = new THREE.Vector3();
       for (let i = 0; i < pa.count; i++) B.expandByPoint(p.fromBufferAttribute(pa, i).applyMatrix4(M));
       const c = B.getCenter(new THREE.Vector3()), h = B.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+      // round or box? vertices of a sphere-like mesh sit on the ellipsoid inside the box (Σ((v−c)/h)² ≈ 1), a box's on its corners (3)
+      let r2 = 0; for (let i = 0; i < pa.count; i++) { p.fromBufferAttribute(pa, i).applyMatrix4(M);
+        r2 += ((p.x - c.x) / (h.x || 1)) ** 2 + ((p.y - c.y) / (h.y || 1)) ** 2 + ((p.z - c.z) / (h.z || 1)) ** 2; }
+      const kind = pa.count >= 12 && r2 / pa.count < 1.25 ? 'ellipsoid' : 'box';
       const mat = Array.isArray(m.material) ? m.material[0] : m.material;
-      boxes.push({ center: [c.x, c.y, c.z], half: [h.x, h.y, h.z], color: mat.color ? '#' + mat.color.getHexString() : null, vol: 8 * h.x * h.y * h.z, tris: (g.index ? g.index.count : pa.count) / 3 });
+      boxes.push({ kind, center: [c.x, c.y, c.z], half: [h.x, h.y, h.z], color: mat.color ? '#' + mat.color.getHexString() : null, vol: 8 * h.x * h.y * h.z, tris: (g.index ? g.index.count : pa.count) / 3 });
     });
     return boxes;
   };
@@ -126,7 +130,7 @@ const data = await page.evaluate(({ AT, FPS, FORCE }) => {
     for (const o of nodes) {
       const k = pathOf.get(o); if (!bodyKeys.has(k)) continue;
       o.getWorldPosition(V); o.getWorldQuaternion(Q); o.getWorldScale(S);
-      (tracks[k] ||= []).push([V.x, V.y, V.z, Q.x, Q.y, Q.z, Q.w].map(v => +v.toFixed(5)).concat(shown(o) ? 1 : 0));
+      (tracks[k] ||= []).push([V.x, V.y, V.z, Q.x, Q.y, Q.z, Q.w].map(v => +v.toFixed(5)).concat(shown(o) ? 1 : 0, +Math.max(Math.abs(S.x), Math.abs(S.y), Math.abs(S.z)).toFixed(4)));
       const sc = Math.max(Math.abs(S.x), Math.abs(S.y), Math.abs(S.z));          // measure at full size (pop-ins start at 0)
       if (shown(o) && (!bodies[k] || sc > bodies[k].scaleMax * 1.01)) {
         const shapes = shapesOf(o, k);

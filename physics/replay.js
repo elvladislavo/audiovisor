@@ -12,7 +12,7 @@ const SIM_END = SIM.end ?? SIM.at + (SIM.frames.length - 1) / SIM.fps;
 const [SLOW, UNTIL] = SIM.slowmo || [1, null];
 // scene time → physics time (slow motion: the scene clock ran SLOW × real time until UNTIL)
 const simTime = t => UNTIL ? (Math.min(t, UNTIL) - SIM.at) * SLOW + Math.max(0, t - UNTIL) : (t - SIM.at) * SLOW;
-export const meta = { ...(orig.meta || {}), duration: Math.max(ORIG_END, SIM_END) };
+export const meta = { ...(orig.meta || {}), duration: SIM.cut ? SIM_END : Math.max(ORIG_END, SIM_END) };   // cut: end with the sim
 
 export async function setup(ctx) {
   const { THREE, scene } = ctx;

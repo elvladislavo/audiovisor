@@ -94,6 +94,10 @@ class RigFile:
         self.bodies = self.d["bodies"]
         self.times = np.array(self.d["times"]); self.fps = self.d["fps"]
         self.tr = {k: np.array(v, dtype=float) for k, v in self.d["tracks"].items()}
+        for k, t in self.tr.items():                  # "visible" = shown and at full size (pop-ins grow from scale 0)
+            if t.shape[1] > 8:
+                full = t[:, 8] >= 0.8 * t[t[:, 7] > 0, 8].max() if (t[:, 7] > 0).any() else t[:, 7] > 0
+                t[:, 7] = (t[:, 7] > 0) & full
 
     # ── helpers on tracks ──
     def frame(self, t): return int(np.clip(round(t * self.fps), 0, len(self.times) - 1))
@@ -157,6 +161,14 @@ class RigFile:
         plan.rate = vt @ rate; plan.note = "3-axis" + (" " + plan.note if plan.note else "")
         return plan
 
+    def _near(self, k, local_point, f, slack=0.06):
+        """Is a point (in body k's frame) on or close to one of k's boxes?"""
+        p = np.asarray(local_point)
+        for s in self.bodies[k]["shapes"]:
+            d = np.maximum(np.abs(p - np.array(s["center"])) - np.array(s["half"]), 0)
+            if np.linalg.norm(d) < slack + 0.3 * max(s["half"]): return True
+        return False
+
     def _rigid(self, a, b, f, tol):
         vis = np.where((self.tr[a][:, 7] > 0) & (self.tr[b][:, 7] > 0))[0]
         _, dd = self._relative(a, b, vis)
@@ -200,7 +212,7 @@ class RigFile:
                     tol = (0.12 * half + 0.006) * tol_scale
                     for b in attached:
                         m = self.discover(a, b, f)
-                        ok = m and np.linalg.norm(m["p"]) < 4 * half + 0.05 and (
+                        ok = m and self._near(a, m["p"], f) and self._near(b, m["q"], f) and (
                             (m["turned"] >= 0.25 and m["res"] < tol) or (m["turned"] < 0.03 and self._rigid(a, b, f, tol)))
                         if ok and (best is None or m["res"] < best[2]["res"]):
                             best = (a, b, m)
@@ -248,7 +260,7 @@ class RigFile:
         for k in plans:
             pos, q = self.pose(k, f); R = qmat(q); m, c = 0.0, np.zeros(3)
             for sh in self.bodies[k]["shapes"]:
-                v = 8 * np.prod(sh["half"]) * density; m += v; c += v * (pos + R @ np.array(sh["center"]))
+                v = 8 * np.prod(sh["half"]) * density * (math.pi / 6 if sh.get("kind") == "ellipsoid" else 1); m += v; c += v * (pos + R @ np.array(sh["center"]))
             mass[k], com[k] = max(m, 1e-6), c / max(m, 1e-6)
         def subtree(k):
             ks = [k] + [x for c in plans if plans[c].parent == k and plans[c].kind != "free" for x in subtree(c)]
@@ -277,13 +289,28 @@ class RigFile:
                 self._build_ribbon(builder, built, rp, f, shapes, art, density, mu); rp["done"] = True
             if art: builder.add_articulation(list(art)); art.clear()
             group.clear()
+        # hollow shells (a hood ring, a cloud outline): a box that swallows most of another body's box at the start
+        # is a ring or shell in the mesh, not a solid; it keeps its mass but gets no collision
+        wbox = {k: self._world_boxes(k, f) for k in plans}
+        def inside(a, b):
+            lo, hi = np.maximum(a[0], b[0]), np.minimum(a[1], b[1])
+            return np.prod(np.clip(hi - lo, 0, None)) / max(np.prod(b[1] - b[0]), 1e-12)
+        shell = {(k, i) for k in plans for i, A in enumerate(wbox[k])
+                 if any(inside(A, B) > 0.8 for o in plans if o != k for B in wbox[o])}
+        ghost = newton.ModelBuilder.ShapeConfig(density=density, has_shape_collision=False)
         for k in order:
             pos, q = self.pose(k, f)
             b = builder.add_link(xform=wp.transform(wp.vec3(*pos), wp.quat(*q)), label=k)
             bodies[k] = b; shapes[k] = []
-            for s in self.bodies[k]["shapes"]:
-                shapes[k].append(builder.add_shape_box(b, xform=wp.transform(wp.vec3(*s["center"]), wp.quat_identity()),
-                                                       hx=s["half"][0], hy=s["half"][1], hz=s["half"][2], cfg=cfg, color=hexcol(s["color"])))
+            for i, s in enumerate(self.bodies[k]["shapes"]):
+                kw = dict(xform=wp.transform(wp.vec3(*s["center"]), wp.quat_identity()), cfg=ghost if (k, i) in shell else cfg,
+                          color=hexcol(s["color"]))
+                if s.get("kind") == "ellipsoid":
+                    sid = builder.add_shape_ellipsoid(b, rx=s["half"][0], ry=s["half"][1], rz=s["half"][2], **kw)
+                else:
+                    sid = builder.add_shape_box(b, hx=s["half"][0], hy=s["half"][1], hz=s["half"][2], **kw)
+                if (k, i) not in shell: shapes[k].append(sid)
+                elif verbose: print(f"  {k}: box {i} is a hollow shell around another part → no collision")
             p = plans[k]
             if p.kind == "free" and k in anchor:              # pinned to the world where it stands at `at`
                 flush(); p.kind, p.note = "fixed", "anchored to the world"

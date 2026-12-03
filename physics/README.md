@@ -1,4 +1,66 @@
-# physics — the MC as an NVIDIA Newton ragdoll
+# physics — the motion characters in NVIDIA Newton
+
+Two ways in:
+
+1. **Any character or prop in any `motion/` scene** (generic pipeline, below). The scene is read headless, its moving
+   parts become Newton bodies and joints, physics takes over at a chosen moment, and the result plays back inside the
+   original scene with its own look, camera and post-processing.
+2. **The MC as a hand-built ragdoll** (`stickman.py`, further down) for new simulations from scratch.
+
+## Generic pipeline: scene → Newton → replay
+
+```
+physics/export_rig.mjs   scene.js → physics/rigs/<scene>.json   bodies, collision shapes, motion tracks, static colliders
+physics/rig.py           RigFile(...).add_to_builder(builder, at, select) → Newton articulations
+physics/sim_scene.py     runs a scene from `at` with the settings in physics/scenes.json → motion/<scene>/newton-sim.json
+physics/replay.js        symlinked as motion/<scene>/newton-replay.js: the original scene + the simulation
+```
+
+```bash
+python physics/sim_scene.py trike-kitten-lowpoly --export     # read the rig from the scene, then simulate
+python physics/sim_scene.py trike-kitten-lowpoly --list       # what can be selected
+R=.claude/skills/text-to-3d-motion/scripts/render.mjs
+node $R motion/trike-kitten-lowpoly/newton-replay.js --width 270 --height 480 --out frames/   # then upscale like the original
+```
+
+How a scene becomes a rig. Nothing in it is written by hand for any one character:
+
+- **Joints:** any object whose position, rotation or scale changes during the animation, plus any group holding meshes
+  inside something that moves.
+- **Bodies:** joints that carry meshes. Each mesh becomes a box, or an ellipsoid when its vertices lie on one (the
+  kittens' fluffy shells). A box that swallows another body's box, like the meow kitten's hood ring, gets no collision.
+- **Joint types:**
+  - If a joint only ever turns about one axis, it becomes a hinge. Wheels that keep turning get no limits.
+  - Otherwise it becomes a 3-axis joint whose axes are the main directions of its motion. Limits are the animated range
+    plus 0.3 rad.
+  - A joint the animator never moves borrows its range from the same joint in another rig with the same structure
+    (`donor`). The mullet-chef girl and cashier borrow from the MC, so their knees are hinges.
+- **Joint discovery:** parts posed separately in world space, like the scarf guy's arms (each segment placed on its own),
+  get linked automatically. The link point is the point on both parts whose world position stays the same in every frame.
+  The shoulders and elbows come out with a 0.0 mm error.
+- **Ribbons:** a bending strip mesh (the Legia scarf) becomes a chain of 14 thin links. It hangs from the hand nearest
+  to it, and replay bends the original mesh along the chain.
+- **Start state:** the animated pose at `at` plus its velocity, so physics continues the motion without a jump.
+
+### The seven scenes (`physics/scenes.json`)
+
+| Scene | Simulated | What happens |
+|---|---|---|
+| mullet-chef-3d | girl + cashier (MC rig, new clothes; joint ranges from the MC) | at 16 s, by the fridge and the till, both go limp |
+| kitten-dream-lowpoly | tabby (head, ears, tail, paw) + cream kitten | at 6.2 s the dream kitten drops out of the cloud, the tabby flops |
+| girl-lockers-lowpoly | the girl (11 joints) | shoved back as she stands, slumps against the lockers |
+| legia-scarf-lowpoly | scarf guy (arms found by joint discovery) + scarf ribbon | pushed against the wall, arms drop, the scarf swings from his hand |
+| cymru-dance-lowpoly | dancer + the flying tissue | goes limp at the top of the jump, crumples to the floor |
+| meow-kitten-lowpoly | head on the anchored hoodie and hood | a ball boops the head; it wobbles on its neck |
+| trike-kitten-lowpoly | kitten + tricycle (3 free-spinning wheels) | real ballistic flight off the ramp, kitten and trike separate; slow-mo kept |
+
+Settings per scene: `at`, `select`, `tone` (relative stiffness: 1 = just holds a limb out against gravity), `gravity`
+(scenes built bigger than life need more: kittens ×4, the meow close-up ×15), `push`, `throw`, `anchor`, `links`, `donor`,
+`slowmo` and `cut`. They're documented at the top of `sim_scene.py`.
+
+---
+
+# The MC as a hand-built ragdoll
 
 The three.js character in `motion/stickman-moto/stickman.js` and its costumes (`motion/stickman-website/costume.js`,
 and `motion/stickman-summit/costume.js`, which is a symlink to it) rebuilt for physics in
