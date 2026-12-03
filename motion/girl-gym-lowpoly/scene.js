@@ -1,4 +1,4 @@
-// BRIEF — the girl from girl-lockers-lowpoly works out in a gym, 10 s, with physically simulated movement.
+// BRIEF — the girl from the photo (IMG_5450, model rebuilt from it: fur trapper hat, shearling coat) works out in a gym, 10 s, with physically simulated movement.
 // The motion is not keyframed: physics/sim_gym.py simulates her in NVIDIA Newton (joint motors chasing a workout
 // routine, gravity, momentum, ground contact, two huge 12 kg dumbbells on a grip spring) → gym-sim.json, played back here.
 //   0–4.3   two squats holding huge 12 kg dumbbells at her sides
@@ -7,15 +7,13 @@
 //   7.3     lowers her arms and lets go: the dumbbells drop, bounce and roll on the rubber floor
 //   7.5–7.8 shakes her arms out
 //   7.8–9.0 backflip: dip, push-off, tuck (spins faster), open, land · then a victory pose
-// Same look as the locker-room scene: her < 300-triangle model with the scanned photo crops, a box-and-plane gym,
+// Same look as the locker-room scene: a < 500-triangle model with photo crops (scan/scan.py → tex/), a box-and-plane gym,
 // 270×480 render, vertex snapping, ordered dither, nearest-neighbour upscale.
 import { ease, range, wiggle } from '/lib/motion.js';
 import { PSX, psx, tex64, px, speckle } from '/assets/lowpoly-mc.js';
 
 const PI = Math.PI, E = ease, lerp = (a, b, k) => a + (b - a) * k;
 export const meta = { duration: 10, fps: 30, background: '#2a2c31' };
-const SPX = 1.70 / (1885 - 330), PX = x => (x - 840) * SPX;
-const CROPS = { face: [680, 320, 900, 600], upper: [595, 590, 1110, 1000], lower: [595, 980, 1045, 1910] };
 
 export async function setup({ THREE, renderer, scene, camera, width, height, asset }) {
   renderer.toneMapping = THREE.NoToneMapping;
@@ -26,7 +24,7 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
   const SIM = await (await fetch(asset('gym-sim.json'))).json();
 
   const loader = new THREE.TextureLoader(), T = {};
-  for (const k of ['face', 'upper', 'lower']) {
+  for (const k of ['head', 'face', 'coatUp', 'coat', 'sleeveL', 'sleeveR', 'hand', 'jeans', 'slides', 'fur']) {
     const t = await loader.loadAsync(asset(`tex/${k}.png`)); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; T[k] = t; }
   const rep = (t, r) => { t = t.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...r); t.needsUpdate = true; return t; };
   const lam = (t, r) => psx(new THREE.MeshLambertMaterial({ map: r ? rep(t, r) : t, flatShading: true }));
@@ -35,7 +33,7 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
   const box = (w, h, d, mat, p, rot, parent) => add(new THREE.BoxGeometry(w, h, d), mat, p, rot, parent);
 
   scene.background = new THREE.Color(0x2a2c31);
-  scene.add(new THREE.HemisphereLight(0xf4f1ff, 0x3a3532, 2.2));
+  scene.add(new THREE.HemisphereLight(0xf4f1ff, 0x4a4540, 2.6));
   const sun = new THREE.DirectionalLight(0xfff3e0, 1.4); sun.position.set(1.2, 4.5, 3); sun.castShadow = true; sun.shadow.mapSize.set(512, 512);
   Object.assign(sun.shadow.camera, { left: -2.5, right: 2.5, top: 3, bottom: -1, near: 0.5, far: 12 }); sun.shadow.bias = -0.002; scene.add(sun);
 
@@ -88,39 +86,58 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
   // hanging lights
   for (const x of [-1.2, 1.2]) { box(0.01, 0.9, 0.01, IRON, [x, 3.55, 0.2]); const l = box(0.9, 0.05, 0.18, psx(new THREE.MeshBasicMaterial({ color: 0xfff6dc })), [x, 3.1, 0.2]); l.castShadow = false; }
 
-  /* ── her (as in girl-lockers-lowpoly): < 300 triangles, rest pose = the standing photo, crops projected from the front ── */
+  /* ── her, rebuilt from the photo (IMG_5450): fur trapper hat, brown shearling coat to the knees, jeans, white slides.
+     Same 11 joints and pivots as before (the physics rig is unchanged); < 500 triangles; each part gets the photo crop
+     of its region, projected from the front over the part (or over its group, so the coat runs on from hips to thighs). ── */
   const J = {};
   const joint = (name, parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); J[name] = g; return g; };
   const root = new THREE.Group(); scene.add(root);
   const hips = joint('hips', root, 0, 0.86, 0), torso = joint('torso', hips, 0, 0.12, 0), head = joint('head', torso, 0, 0.44, 0);
   const parts = [];
-  const part = (geo, crop, p, parent, scl, rot) => { const m = add(geo, null, p, rot, parent); if (scl) m.scale.set(...scl); m.userData.crop = crop; parts.push(m); return m; };
-  part(new THREE.CylinderGeometry(0.15, 0.17, 0.2, 6), 'lower', [0, 0.07, 0], hips, [1, 1, 0.62]);
-  part(new THREE.CylinderGeometry(0.17, 0.13, 0.42, 6), 'upper', [0, 0.21, 0], torso, [1, 1, 0.6]);
-  part(new THREE.IcosahedronGeometry(0.1, 1), 'face', [PX(785) + 0.01, 0.1, 0.01], head, [1, 1.24, 1]);
-  part(new THREE.CylinderGeometry(0.048, 0.055, 0.14, 4), 'face', [PX(785) + 0.015, -0.005, -0.005], head, null, [0, PI / 4, 0]);
+  const part = (geo, crop, p, parent, scl, rot, group) => { const m = add(geo, null, p, rot, parent); if (scl) m.scale.set(...scl);
+    m.userData = { crop, group: group || m.uuid }; parts.push(m); return m; };
+  let sd = 7; const jit = () => ((sd = (sd * 16807) % 2147483647) / 2147483647 - 0.5);
+  const fuzz = (g, a) => { g = g.toNonIndexed ? g : g; const pa = g.attributes.position, seen = new Map();
+    for (let i = 0; i < pa.count; i++) { const k = `${pa.getX(i).toFixed(3)},${pa.getY(i).toFixed(3)},${pa.getZ(i).toFixed(3)}`;
+      if (!seen.has(k)) seen.set(k, [jit() * a, jit() * a, jit() * a]); const d = seen.get(k); pa.setXYZ(i, pa.getX(i) + d[0], pa.getY(i) + d[1], pa.getZ(i) + d[2]); }
+    g.computeVertexNormals(); return g; };
+  // coat: skirt on the hips, body on the torso (fur collar from the photo crop), black hood at the neck
+  part(new THREE.CylinderGeometry(0.19, 0.225, 0.3, 7), 'coat', [0, -0.03, 0], hips, [1, 1, 0.7], null, 'coatLow');
+  part(new THREE.CylinderGeometry(0.2, 0.185, 0.46, 7), 'coatUp', [0, 0.22, 0], torso, [1, 1, 0.68]);
+  part(new THREE.CylinderGeometry(0.13, 0.17, 0.09, 7), 'fur', [0, 0.47, 0.0], torso, [1, 1, 0.8]);                  // fur collar
+  add(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 5), flat(0x19191c), [0, 0.0, -0.01], null, head);                        // hood / neck
+  // head: face in front, a fuzzy dome of hat fur over it, ear flaps hanging down both sides and the back
+  part(new THREE.IcosahedronGeometry(0.092, 1), 'face', [0, 0.11, 0.035], head, [0.95, 1.18, 0.95]);
+  part(fuzz(new THREE.SphereGeometry(0.165, 8, 4, 0, 2 * PI, 0, PI * 0.52), 0.03), 'fur', [0, 0.205, -0.02], head, [1.08, 1.0, 1.08]);
+  for (const sx of [1, -1]) part(fuzz(new THREE.BoxGeometry(0.075, 0.24, 0.17, 1, 2, 1), 0.025), 'head', [sx * 0.14, 0.06, -0.01], head, null, [0, 0, sx * 0.08], 'headFlaps');
+  part(fuzz(new THREE.BoxGeometry(0.26, 0.22, 0.07, 2, 2, 1), 0.025), 'fur', [0, 0.06, -0.115], head);
   for (const [s, sx] of [['L', 1], ['R', -1]]) {
     const sh = joint('shoulder' + s, torso, sx * 0.15, 0.39, 0);
-    part(new THREE.BoxGeometry(0.075, 0.28, 0.08), 'upper', [0, -0.14, 0], sh);
+    part(new THREE.BoxGeometry(0.095, 0.29, 0.105), 'sleeve' + s, [sx * 0.012, -0.14, 0], sh, null, null, 'arm' + s);
     const el = joint('elbow' + s, sh, 0, -0.28, 0);
-    part(new THREE.BoxGeometry(0.065, 0.25, 0.07), 'upper', [0, -0.125, 0], el);
-    part(new THREE.BoxGeometry(0.06, 0.09, 0.045), 'lower', [0, -0.29, 0.01], el);
+    part(new THREE.BoxGeometry(0.088, 0.22, 0.098), 'sleeve' + s, [sx * 0.012, -0.11, 0], el, null, null, 'arm' + s);
+    part(new THREE.BoxGeometry(0.1, 0.04, 0.11), 'fur', [sx * 0.012, -0.225, 0], el);                                   // fur cuff
+    part(new THREE.BoxGeometry(0.06, 0.085, 0.05), 'hand', [0, -0.29, 0.01], el);
     const hp = joint('hip' + s, hips, sx * 0.095, 0, 0);
-    part(new THREE.BoxGeometry(0.13, 0.4, 0.15), 'lower', [0, -0.2, 0], hp);
+    part(new THREE.BoxGeometry(0.15, 0.36, 0.16), 'coat', [0, -0.17, 0], hp, null, null, 'coatLow');                   // coat over the thigh
     const kn = joint('knee' + s, hp, 0, -0.4, 0);
-    part(new THREE.BoxGeometry(0.11, 0.38, 0.12), 'lower', [0, -0.19, 0], kn);
-    part(new THREE.BoxGeometry(0.1, 0.08, 0.22), 'lower', [0, -0.42, 0.05], kn);
+    part(new THREE.BoxGeometry(0.1, 0.4, 0.105), 'jeans', [0, -0.2, 0], kn);
+    part(new THREE.BoxGeometry(0.1, 0.05, 0.24), 'slides', [0, -0.435, 0.05], kn);
+    part(new THREE.BoxGeometry(0.09, 0.02, 0.07), 'hand', [0, -0.4, 0.12], kn);                                       // bare toes
   }
   root.updateMatrixWorld(true);
-  const v = V3();
+  const v = V3(), gb = {};
+  for (const m of parts) { const g = m.userData.group, bb = gb[g] || (gb[g] = new THREE.Box3()); bb.union(new THREE.Box3().setFromObject(m)); }
+  let tris = 0;
   for (const m of parts) {
-    const [x0, y0, x1, y1] = CROPS[m.userData.crop], g = m.geometry, pa = g.attributes.position, uv = new Float32Array(pa.count * 2);
+    const bb = gb[m.userData.group], g = m.geometry, pa = g.attributes.position, uv = new Float32Array(pa.count * 2);
     for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld);
-      const ppx = v.x / SPX + 840, ppy = 1885 - v.y / SPX;
-      uv[i * 2] = Math.min(1, Math.max(0, (ppx - x0) / (x1 - x0))); uv[i * 2 + 1] = Math.min(1, Math.max(0, 1 - (ppy - y0) / (y1 - y0))); }
+      uv[i * 2] = (v.x - bb.min.x) / (bb.max.x - bb.min.x); uv[i * 2 + 1] = (v.y - bb.min.y) / (bb.max.y - bb.min.y); }
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     m.material = lam(T[m.userData.crop]);
+    tris += (g.index ? g.index.count : pa.count) / 3;
   }
+  console.log(`[scene] her model: ${tris} triangles`);
   // her two dumbbells (bar along local z, like the simulated bodies)
   const dumb = ['dumbbellL', 'dumbbellR'].map(k => { const g = new THREE.Group(); const b = bell(0.34, 0.14, RED, 0.08, 0.022);   // huge: 12 kg in the simulation
     g.add(b); scene.add(g); return { k, g }; });
@@ -152,7 +169,7 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
   const headSmooth = face.map((_, i) => { const a = V3(); let n = 0;
     for (let j = i - 9; j <= i + 9; j++) { const w = 1 - Math.abs(j - i) / 10; a.addScaledVector(face[Math.max(0, Math.min(face.length - 1, j))], w); n += w; }
     return a.multiplyScalar(1 / n); });
-  const fill = new THREE.DirectionalLight(0xfff0e6, 0.7); scene.add(fill); scene.add(fill.target);   // soft key on her face from the camera side
+  const fill = new THREE.DirectionalLight(0xfff0e6, 1.1); scene.add(fill); scene.add(fill.target);   // soft key on her face from the camera side
   const camPos = V3(), camLook = V3();
   return {
     update(t) {
@@ -175,8 +192,8 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
       // the backflip: ease out to a steady wide shot of the whole arc, then back onto her face
       const wide = E.inOutCubic(range(t, 7.75, 8.1)) * (1 - E.inOutCubic(range(t, 9.25, 9.75)));
       if (wide > 0) {
-        camLook.lerp(V3(0, 1.0, -0.45), wide);
-        camPos.lerp(V3(0.55, 1.15, 3.2), wide);
+        camLook.lerp(V3(0, 1.25, -0.45), wide);
+        camPos.lerp(V3(0.6, 1.3, 3.5), wide);
       }
       camera.position.copy(camPos); camera.position.x += wiggle(t, 0.3, 1) * 0.01; camera.position.y += wiggle(t, 0.25, 2) * 0.008;
       camera.lookAt(camLook); camera.updateMatrixWorld();

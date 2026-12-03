@@ -25,7 +25,7 @@ import warp as wp
 import newton
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
-OUT = os.path.join(ROOT, "motion", "girl-gym-lowpoly", "gym-sim.json")
+OUT = os.environ.get("GYM_OUT") or os.path.join(ROOT, "motion", "girl-gym-lowpoly", "gym-sim.json")
 FPS, SUB, DUR = 30, 20, 10.0
 dt = 1.0 / (FPS * SUB)
 
@@ -37,7 +37,7 @@ OFF = {"hips": (0, 0.86, 0), "torso": (0, 0.12, 0), "head": (0, 0.44, 0), "shoul
        "elbowL": (0, -0.28, 0), "elbowR": (0, -0.28, 0), "hipL": (0.095, 0, 0), "hipR": (-0.095, 0, 0), "kneeL": (0, -0.4, 0), "kneeR": (0, -0.4, 0)}
 # boxes (centre, half size) and one sphere, as in the model
 SHAPES = {"hips": [("box", (0, 0.07, 0), (0.15, 0.1, 0.1))], "torso": [("box", (0, 0.21, 0), (0.15, 0.21, 0.09))],
-          "head": [("sphere", (-0.05, 0.1, 0.01), 0.105)]}
+          "head": [("sphere", (0.0, 0.14, 0.0), 0.16)]}   # head sphere includes the fur hat
 for s in "LR":
     SHAPES["shoulder" + s] = [("box", (0, -0.14, 0), (0.0375, 0.14, 0.04))]
     SHAPES["elbow" + s] = [("box", (0, -0.125, 0), (0.0325, 0.125, 0.035)), ("box", (0, -0.29, 0.01), (0.03, 0.045, 0.0225))]
@@ -49,8 +49,9 @@ LIM = {"torso": [(-0.5, 1.2), (-0.6, 0.6), (-0.4, 0.4)], "head": [(-0.8, 0.8), (
        "hipL": [(-2.2, 0.6), (-0.6, 0.6), (-0.3, 0.9)], "hipR": [(-2.2, 0.6), (-0.6, 0.6), (-0.9, 0.3)],
        "elbowL": [(-2.6, 0.0)], "elbowR": [(-2.6, 0.0)], "kneeL": [(0.0, 2.5)], "kneeR": [(0.0, 2.5)]}
 KE = {"torso": 900, "head": 60, "shoulderL": 520, "shoulderR": 520, "elbowL": 360, "elbowR": 360,
-      "hipL": 2400, "hipR": 2400, "kneeL": 2400, "kneeR": 2400}
+      "hipL": 3600, "hipR": 3600, "kneeL": 3600, "kneeR": 3600}
 KD_RATIO = 0.06                                     # kd = ke × this (≈ critically damped for these limbs)
+KD_LEGS = float(os.environ.get("GYM_KDL", 0.02))   # legs: less damping, or it brakes the fast extension of the jump
 
 # ── the workout: target poses (three.js Euler XYZ per joint; hips = pelvis tilt) and the timeline ──
 def P(**k): return k
@@ -75,7 +76,8 @@ KEYS = [(0, STAND), (1.0, STAND),
         (7.75, STAND), (8.05, DIP), (99, DIP)]
 RELEASE = 7.35                 # she lets go of the dumbbells
 # ── the backflip: from T_FLIP the timeline hands over to a small state machine driven by what the body does ──
-T_FLIP, PUSH, SPIN = 8.12, 0.16, 520.0       # push-off start, its length [s], backward torque during the push [N·m]
+T_FLIP, PUSH, SPIN = 8.12, 0.2, 420.0
+PUSH, SPIN = (float(os.environ.get(k, d)) for k, d in (("GYM_PUSH", PUSH), ("GYM_SPIN", SPIN)))   # tuning sweeps
 FLIP_UP = {**STAND, "hips": -0.2, "torso": [-0.35, 0, 0], "head": [-0.5, 0, 0], "hipL": [0.15, 0, 0.05], "hipR": [0.15, 0, -0.05],
            "kneeL": 0.0, "kneeR": 0.0, "shoulderL": [-3.0, 0, 0.2], "shoulderR": [-3.0, 0, -0.2], "elbowL": -0.1, "elbowR": -0.1}
 TUCK = {**STAND, "torso": [0.55, 0, 0], "head": [0.4, 0, 0], "hipL": [-2.1, 0, 0.12], "hipR": [-2.1, 0, -0.12], "kneeL": 2.3, "kneeR": 2.3,
@@ -120,6 +122,7 @@ b = newton.ModelBuilder(up_axis=newton.Axis.Y, gravity=(0.0, -9.81, 0.0))
 b.add_shape_box(-1, xform=wp.transform(wp.vec3(0, -0.5, 0), wp.quat_identity()), hx=20, hy=0.5, hz=20,
                 cfg=newton.ModelBuilder.ShapeConfig(mu=1.0, restitution=0.0))
 cfg = newton.ModelBuilder.ShapeConfig(density=850.0, mu=1.0, restitution=0.0)
+HEADCFG = newton.ModelBuilder.ShapeConfig(density=300.0, mu=1.0, restitution=0.0)   # head + fluffy hat: ~5 kg, not 15
 world, body, joint, shapes = {}, {}, {}, []
 for n in JN:
     world[n] = np.array(OFF[n], float) + (world[PARENT[n]] if n in PARENT else 0)
@@ -127,10 +130,10 @@ for n in JN:
     for kind, c, h in SHAPES[n]:
         T = wp.transform(wp.vec3(*c), wp.quat_identity())
         shapes.append(b.add_shape_box(body[n], xform=T, hx=h[0], hy=h[1], hz=h[2], cfg=cfg) if kind == "box"
-                      else b.add_shape_sphere(body[n], xform=T, radius=h, cfg=cfg))
+                      else b.add_shape_sphere(body[n], xform=T, radius=h, cfg=HEADCFG))
     if n == "hips":
         joint[n] = b.add_joint_free(body[n], label="girl/hips"); continue
-    kd = KE[n] * KD_RATIO
+    kd = KE[n] * (KD_LEGS if n[:3] in ("hip", "kne") else KD_RATIO)
     kw = dict(parent_xform=wp.transform(wp.vec3(*OFF[n]), wp.quat_identity()), child_xform=wp.transform_identity(), label=f"girl/{n}")
     if n in HINGE:
         joint[n] = b.add_joint_revolute(body[PARENT[n]], body[n], axis=newton.Axis.X, limit_lower=LIM[n][0][0], limit_upper=LIM[n][0][1],

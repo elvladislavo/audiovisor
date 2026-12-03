@@ -65,11 +65,13 @@ python physics/sim_gym.py      # ~40 s → motion/girl-gym-lowpoly/gym-sim.json
 node .claude/skills/text-to-3d-motion/scripts/render.mjs motion/girl-gym-lowpoly/scene.js --width 270 --height 480 --out gym.mp4
 ```
 
-Her 11-joint figure is rebuilt as Newton links with motors on every joint that chase a workout routine. Gravity,
+Her model is rebuilt from a photo (fur trapper hat, shearling coat, jeans, slides; `motion/girl-gym-lowpoly/scan/scan.py`).
+Its 11-joint figure is rebuilt as Newton links with motors on every joint that chase a workout routine. Gravity,
 momentum, ground contact and two huge 12 kg dumbbells shape the movement: she curls them, does 2 squats and 2 presses,
 then drops them (they bounce and roll), shakes out and does a backflip. A balance assist keeps her pelvis upright and
 over her feet, because the figure has no ankles to balance with. The assist never lifts her. For the backflip, a push-off
-torque helps start the spin while her feet are on the floor. In the air there's no assist: tucking speeds the spin up
+torque helps start the spin while her feet are on the floor. Light leg damping lets her legs straighten fast, so she
+clears about a metre. In the air there's no assist: tucking speeds the spin up
 and opening out slows it down.
 
 ---
