@@ -12,6 +12,7 @@ Repo: `elvladislavo/audiovisor`, branch `claude/3d-model-animation-skills-xt88ov
 | Motion helpers | `.claude/skills/text-to-3d-motion/lib/motion.js` | `ease`, `key`, `range`, `stagger`, `spring`, `wiggle`, `loop` |
 | Agents | `.claude/agents/motion-designer.md`, `motion-critic.md` | Make / review videos |
 | Character | `motion/stickman-moto/stickman.js` | **The MC model** (shared; other scenes symlink it) |
+| Physics | `physics/stickman.py`, `physics/sim_stairs.py` | The MC as an NVIDIA Newton ragdoll; sims export `trajectory.json`, played by `motion/stickman-newton/scene.js` (see `physics/README.md`) |
 | Fonts | `motion/stickman-fight-30/ArchivoBlack.ttf` (tags, has Polish ąćęłńóśźż), `motion/stickman-moto/Fruktur.ttf` (gothic title) | |
 
 Setup: `npm i three@0.170.0 playwright` and `ffmpeg` on PATH.
