@@ -226,7 +226,7 @@ export async function setup(ctx) {
         const k = E.inOutCubic(clamp01((t - ta) / (tb - ta)));
         camPos.copy(pa || P0).lerp(pb, k); camLook.copy(la || L0).lerp(lb, k);
         if (t >= 14.6) {                                                 // the dance: a slow orbit around them
-          const o = Math.sin((t - 14.6) * 0.45) * 0.55, c = V3(-0.45, GY + 1.22, 0.2), R = 3.1;
+          const o = Math.sin((t - 14.6) * 0.45) * 0.55, c = V3(-0.4, GY + 1.3, 0.2), R = 2.6;
           camPos.set(c.x + Math.sin(o) * R, GY + 1.4 + Math.sin(t * 0.7) * 0.05, c.z + Math.cos(o) * R); camLook.copy(c);
           const kk = E.inOutCubic(range(t, 14.6, 15.4)); camPos.lerp(shots[shots.length - 1][1], 1 - kk); camLook.lerp(shots[shots.length - 1][2], 1 - kk);
         }
@@ -317,10 +317,11 @@ export async function setup(ctx) {
         const b = (t - 14.05) / 0.25;
         Pg.kneeL[0] += Math.sin(b * PI) * 0.22; Pg.kneeR[0] += Math.sin(b * PI + 1.6) * 0.22;
         const look = E.inOutCubic(range(t, 14.2, 14.6)) * (1 - E.inOutCubic(range(t, 15.0, 15.4))) + E.inOutCubic(range(t, 17.8, 18.3));
-        Pg.head = [lerp(0.05, 0.1, look), lerp(0.25, -0.75, look), lerp(-0.3, 0.1, look)];                                       // to the camera / to him
+        Pg.head = [lerp(-0.3, -0.2, look), lerp(0.5, -0.2, look), lerp(0.6, 0.45, look)];   // chin up, upright, face to the camera (3/4 when she looks at him)                                       // to the camera / to him
         Pg.torso = [-0.1 - 0.15 * dip, 0, 0];
       }
       apply(girl, Pg, hipH.girl); girl.root.scale.setScalar(grow);
+      girl.J.head.position.y = 0.44 + (held ? 0.05 * E.inOutCubic(range(t, 14.05, 14.4)) : 0);   // neck up out of the fur collar while he holds her
       girl.flaps.forEach((f, i) => { f.rotation.z = (i ? -1 : 1) * (0.1 * Math.sin(t * 9 + i) * (held || jump > 0 ? 1 : 0.3)); f.rotation.x = 0.15 * Math.sin(t * 7 + i); });
       girl.root.updateMatrixWorld(true);
 
@@ -345,7 +346,7 @@ export async function setup(ctx) {
         ik(girl, 'R', girl.J.torso.localToWorld(V3(-0.2, 0.25, 0.3)).lerp(neck, k), mc.J.head.localToWorld(V3(0.3, 0.5, 0.3)));
         // left arm: waves to the camera, then rests on his chest
         const wave = E.inOutCubic(range(t, 14.4, 14.7)) * (1 - E.inOutCubic(range(t, 16.0, 16.4)));
-        const hand = girl.J.torso.localToWorld(V3(0.2 + Math.sin(t * 12) * 0.07 * wave, 0.8, 0.12));
+        const hand = girl.J.torso.localToWorld(V3(0.48 + Math.sin(t * 12) * 0.07 * wave, 0.72, 0.18));
         const chest = mc.J.torso.localToWorld(V3(0.05, 0.42, 0.16));
         ik(girl, 'L', chest.lerp(hand, wave), girl.J.torso.localToWorld(V3(0.6, -0.3, -0.3)));
       }
