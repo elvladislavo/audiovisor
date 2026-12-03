@@ -1,0 +1,13 @@
+{
+ "mullet-chef-3d":       {"at": 16.0, "duration": 5.0, "select": ["1/0/0/0", "2/0/0/0"], "tone": 0.25,
+                          "donor": {"1/0/0/0": "0/0/0/0", "2/0/0/0": "0/0/0/0"}},
+ "kitten-dream-lowpoly": {"at": 6.2, "select": ["3", "4"], "gravity": 39.2, "tone": 0.4},
+ "girl-lockers-lowpoly": {"at": 4.6, "duration": 3.0, "select": ["25/0"], "tone": 0.25, "push": {"25/0": [0.3, 0.2, -1.6]}},
+ "legia-scarf-lowpoly":  {"at": 3.6, "duration": 3.4, "select": ["9", "16", "17", "18", "19", "20", "21"], "tone": 0.2,
+                          "push": {"9": [0.0, 0.3, 1.0]}, "followers": {"23": "22", "24": "22"}},
+ "cymru-dance-lowpoly":  {"at": 3.0, "select": ["8/0", "9"], "tone": 0.25},
+ "meow-kitten-lowpoly":  {"at": 2.0, "select": ["3", "5", "6"], "anchor": ["3"], "links": {"6": "3"}, "ground": null,
+                          "gravity": 147, "tone": 1.5, "tone_damping": 0.05,
+                          "throw": [{"target": "6", "from": [-3.5, 0.6, 2.5], "radius": 0.22, "speed": 12, "density": 300}]},
+ "trike-kitten-lowpoly": {"at": 5.2, "select": ["78", "79/0"], "gravity": 19.6, "tone": 0.3, "slowmo": [0.143, 10.1]}
+}
