@@ -1,4 +1,4 @@
-// BRIEF — 10 s. The guy from the pool photo (IMG_5537) lines up a shot and pots the 9; the curly-mulleted sailor
+// BRIEF — 10 s. The guy from the pool photo (IMG_5537; face from the badge photo IMG_3396) lines up a shot and pots the 9; the curly-mulleted sailor
 // from the postcard (IMG_5470) walks in behind him and hugs him from behind.
 //   0–1.4   down on the shot, two practice strokes · 1.4 strike
 //   1.4–3.7 balls roll (NVIDIA Newton: physics/sim_pool.py → pool-sim.json) · the 9 drops in the far corner pocket
@@ -95,10 +95,11 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
       p(new THREE.CylinderGeometry(0.17, 0.18, 0.2, 7), 'trousers', [0, 0.06, 0], hips, [1, 1, 0.7]);
       p(new THREE.CylinderGeometry(0.21, 0.18, 0.48, 7), 'sweater', [0, 0.22, 0], torso, [1, 1, 0.62]);
       p(new THREE.CylinderGeometry(0.075, 0.09, 0.08, 6), 'sweater', [0, 0.48, 0], torso);                        // crew neck
-      p(new THREE.IcosahedronGeometry(0.105, 1), 'face', [0, 0.12, 0.01], head, [0.92, 1.12, 1]);
-      p(new THREE.SphereGeometry(0.12, 8, 4, 0, 2 * PI, 0, PI * 0.55), 'hair', [0, 0.15, -0.01], head, [0.98, 1.05, 1.08]);   // mop
-      p(new THREE.BoxGeometry(0.2, 0.05, 0.05), 'hair', [0, 0.19, 0.1], head, null, [0.35, 0, 0]);                          // fringe
-      for (const sx of [1, -1]) p(new THREE.BoxGeometry(0.035, 0.12, 0.13), 'hair', [sx * 0.105, 0.1, -0.01], head);           // hair over the ears
+      p(new THREE.IcosahedronGeometry(0.1, 1), flat(0xc0897b), [0, 0.12, -0.01], head, [0.92, 1.12, 1]);                 // head
+      p(new THREE.BoxGeometry(0.17, 0.215, 0.012), 'face', [0, 0.115, 0.085], head);                                  // the face: flat, straight from the photo
+      p(new THREE.SphereGeometry(0.12, 8, 4, 0, 2 * PI, 0, PI * 0.5), 'hair', [0, 0.185, -0.02], head, [0.98, 1.0, 1.06]);   // mop, sitting above the brows
+      p(new THREE.BoxGeometry(0.19, 0.035, 0.04), 'hair', [0, 0.215, 0.085], head, null, [0.35, 0, 0]);                       // fringe
+      for (const sx of [1, -1]) p(new THREE.BoxGeometry(0.03, 0.1, 0.1), 'hair', [sx * 0.105, 0.13, -0.03], head);             // hair over the ears
       p(new THREE.BoxGeometry(0.16, 0.12, 0.05), 'hair', [0, 0.09, -0.11], head);
       p(new THREE.CylinderGeometry(0.04, 0.045, 0.1, 5), flat(0xe4b9a0), [0, 0.0, 0], head);
     },
@@ -157,7 +158,8 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
     for (const m of parts) { const bb = gb[m.userData.group], g = m.geometry, pa = g.attributes.position, uv = new Float32Array(pa.count * 2);
       for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld);
         uv[2 * i] = (v.x - bb.min.x) / (bb.max.x - bb.min.x); uv[2 * i + 1] = (v.y - bb.min.y) / (bb.max.y - bb.min.y); }
-      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); m.material = lam(T[m.userData.crop]); } }
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); m.material = lam(T[m.userData.crop]);
+      if (m.userData.crop === 'face') { m.material.emissive = new THREE.Color(0x6a6a6a); m.material.emissiveMap = T.face; } } }   // his face (badge photo) holds up in the dim hall
 
   // the cue: light maple shaft, dark butt, white ferrule, blue tip
   const cue = new THREE.Group(); scene.add(cue);
