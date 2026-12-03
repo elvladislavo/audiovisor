@@ -295,8 +295,10 @@ class RigFile:
         def inside(a, b):
             lo, hi = np.maximum(a[0], b[0]), np.minimum(a[1], b[1])
             return np.prod(np.clip(hi - lo, 0, None)) / max(np.prod(b[1] - b[0]), 1e-12)
+        vol = lambda x: np.prod(x[1] - x[0])
+        kin = lambda a, b: plans[a].parent == b or plans[b].parent == a
         shell = {(k, i) for k in plans for i, A in enumerate(wbox[k])
-                 if any(inside(A, B) > 0.8 for o in plans if o != k for B in wbox[o])}
+                 if any(inside(A, B) > 0.8 and vol(B) > 0.3 * vol(A) for o in plans if o != k and not kin(k, o) for B in wbox[o])}
         ghost = newton.ModelBuilder.ShapeConfig(density=density, has_shape_collision=False)
         for k in order:
             pos, q = self.pose(k, f)
