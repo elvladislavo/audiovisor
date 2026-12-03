@@ -74,6 +74,19 @@ torque helps start the spin while her feet are on the floor. Light leg damping l
 clears about a metre. In the air there's no assist: tucking speeds the spin up
 and opening out slows it down.
 
+## Pool shot (`sim_pool.py`, used by motion/pool-hug-lowpoly)
+
+```bash
+python physics/sim_pool.py          # → motion/pool-hug-lowpoly/pool-sim.json
+python physics/sim_pool.py --test   # head-on ball hit: how elastic the solver is
+```
+
+A 9-ft table with regulation balls. The cushions have gaps at the six pockets, and the cue ball gets the stroke
+velocity, aimed with the ghost-ball method so it pots the 9. It runs on Newton's XPBD solver with restitution, because
+MuJoCo's soft contacts made ball-on-ball hits nearly inelastic. The cloth's rolling resistance (0.15 m/s²) is added
+by hand, because XPBD has no rolling friction. The two characters in that scene are keyframed, using 2-bone IK for the
+hands.
+
 ---
 
 # The MC as a hand-built ragdoll
