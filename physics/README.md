@@ -66,10 +66,11 @@ node .claude/skills/text-to-3d-motion/scripts/render.mjs motion/girl-gym-lowpoly
 ```
 
 Her 11-joint figure is rebuilt as Newton links with motors on every joint that chase a workout routine. Gravity,
-momentum, ground contact and two 4 kg dumbbells shape the movement: she curls them, does 2 squats and 2 presses,
-then drops them (they bounce and roll), shakes out, and jumps 22 cm off her legs alone. A balance assist keeps her
-pelvis upright and over her feet, because the figure has no ankles to balance with. The assist never lifts her, and
-it's off for the jump.
+momentum, ground contact and two huge 12 kg dumbbells shape the movement: she curls them, does 2 squats and 2 presses,
+then drops them (they bounce and roll), shakes out and does a backflip. A balance assist keeps her pelvis upright and
+over her feet, because the figure has no ankles to balance with. The assist never lifts her. For the backflip, a push-off
+torque helps start the spin while her feet are on the floor. In the air there's no assist: tucking speeds the spin up
+and opening out slows it down.
 
 ---
 

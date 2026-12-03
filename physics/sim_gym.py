@@ -4,16 +4,20 @@
 
 Her body is the low-poly figure from motion/girl-lockers-lowpoly (same 11 joints, pivots and part sizes), built as
 Newton links. Nothing is keyframed on the body itself: every joint is a motor (PD) chasing a target pose, and gravity,
-momentum, ground contact and two 4 kg dumbbells do the rest.
+momentum, ground contact and two huge 12 kg dumbbells do the rest.
 
 - Motors: per joint stiffness/damping scaled to the load they carry (knees and hips hold the whole body).
 - Balance: a person balances with the ankles and constant tiny corrections; this ragdoll has no ankles, so a
   "balance assist" holds the pelvis upright and over the feet. It never lifts her: the vertical assist only
-  softens and is switched off for the jump, which comes purely from the legs extending.
+  softens and is switched off for the backflip.
+- Backflip: legs and arm swing throw her up; during the push-off (feet still on the floor) a backward torque on the
+  pelvis helps start the spin. In the air there is no assist at all: tucking makes her spin faster (angular momentum is
+  conserved), opening out slows her for the landing. A small state machine switches tuck → open → land from the
+  simulated rotation and foot contact. She lands at about 340°, knees absorbing the rest, and the assist comes back.
 - Grip: each dumbbell hangs on a stiff spring to the hand (force and the opposite force on the forearm, so the
   weight really loads the arm). Letting go = switching the spring off; then the dumbbells fall, bounce and roll.
-- Timeline (10 s): stand → curl to the shoulders → 2 squats → 2 overhead presses → lower and drop the dumbbells →
-  shake out → dip and jump → land in a victory pose.
+- Timeline (10 s): stand → 2 squats with the dumbbells at her sides → curl → 2 overhead presses → lower and drop the dumbbells →
+  shake out → backflip → victory pose.
 """
 import json, math, os, sys
 import numpy as np
@@ -44,13 +48,13 @@ LIM = {"torso": [(-0.5, 1.2), (-0.6, 0.6), (-0.4, 0.4)], "head": [(-0.8, 0.8), (
        "shoulderL": [(-3.1, 1.2), (-1.2, 1.2), (-0.3, 2.6)], "shoulderR": [(-3.1, 1.2), (-1.2, 1.2), (-2.6, 0.3)],
        "hipL": [(-2.2, 0.6), (-0.6, 0.6), (-0.3, 0.9)], "hipR": [(-2.2, 0.6), (-0.6, 0.6), (-0.9, 0.3)],
        "elbowL": [(-2.6, 0.0)], "elbowR": [(-2.6, 0.0)], "kneeL": [(0.0, 2.5)], "kneeR": [(0.0, 2.5)]}
-KE = {"torso": 900, "head": 60, "shoulderL": 220, "shoulderR": 220, "elbowL": 140, "elbowR": 140,
+KE = {"torso": 900, "head": 60, "shoulderL": 520, "shoulderR": 520, "elbowL": 360, "elbowR": 360,
       "hipL": 2400, "hipR": 2400, "kneeL": 2400, "kneeR": 2400}
 KD_RATIO = 0.06                                     # kd = ke × this (≈ critically damped for these limbs)
 
 # ── the workout: target poses (three.js Euler XYZ per joint; hips = pelvis tilt) and the timeline ──
 def P(**k): return k
-STAND = P(hips=0.0, torso=[0.02, 0, 0], head=[0.0, 0, 0], shoulderL=[0.02, 0, 0.12], shoulderR=[0.02, 0, -0.12], elbowL=-0.15, elbowR=-0.15,
+STAND = P(hips=0.0, torso=[0.02, 0, 0], head=[0.0, 0, 0], shoulderL=[0.02, 0, 0.32], shoulderR=[0.02, 0, -0.32], elbowL=-0.15, elbowR=-0.15,
           hipL=[0, 0, 0.02], hipR=[0, 0, -0.02], kneeL=0.02, kneeR=0.02)
 RACK = {**STAND, "shoulderL": [-0.3, 0, 0.18], "shoulderR": [-0.3, 0, -0.18], "elbowL": -2.25, "elbowR": -2.25}
 SQUAT = {**RACK, "hips": 0.38, "torso": [0.22, 0, 0], "head": [-0.4, 0, 0], "hipL": [-1.65, 0, 0.12], "hipR": [-1.65, 0, -0.12],
@@ -64,12 +68,23 @@ UP = {**STAND, "hips": -0.05, "torso": [-0.05, 0, 0], "head": [-0.2, 0, 0], "hip
 LAND = {**DIP, "hips": 0.25, "hipL": [-0.95, 0, 0.1], "hipR": [-0.95, 0, -0.1], "kneeL": 0.9, "kneeR": 0.9,
         "shoulderL": [-2.3, 0, 0.8], "shoulderR": [-2.3, 0, -0.8], "elbowL": -0.15, "elbowR": -0.15}
 WIN = {**STAND, "head": [-0.25, 0.1, 0], "torso": [-0.08, 0, 0], "shoulderL": [-2.7, 0, 0.55], "shoulderR": [-2.7, 0, -0.55], "elbowL": -0.25, "elbowR": -0.25}
-KEYS = [(0, STAND), (0.7, STAND), (1.3, RACK), (1.5, RACK),
-        (2.25, SQUAT), (2.4, SQUAT), (3.1, RACK), (3.2, RACK), (3.95, SQUAT), (4.1, SQUAT), (4.8, RACK), (5.0, RACK),
+SIDE_SQ = {**SQUAT, "shoulderL": [-0.6, 0, 0.32], "shoulderR": [-0.6, 0, -0.32], "elbowL": -0.15, "elbowR": -0.15, "head": [-0.5, 0, 0]}
+KEYS = [(0, STAND), (1.0, STAND),
+        (1.75, SIDE_SQ), (1.9, SIDE_SQ), (2.6, STAND), (2.7, STAND), (3.45, SIDE_SQ), (3.6, SIDE_SQ), (4.3, STAND), (4.8, RACK), (5.0, RACK),
         (5.4, TOP), (5.55, TOP), (5.95, RACK), (6.35, TOP), (6.5, TOP), (6.9, RACK), (7.3, OUT_), (7.45, OUT_),
-        (7.9, STAND), (8.2, STAND), (8.5, DIP), (8.6, DIP), (8.63, UP), (9.0, UP), (9.2, LAND), (9.55, WIN), (99, WIN)]
+        (7.75, STAND), (8.05, DIP), (99, DIP)]
 RELEASE = 7.35                 # she lets go of the dumbbells
-FLIGHT = (8.62, 9.2)           # no vertical assist: the legs alone throw her up
+# ── the backflip: from T_FLIP the timeline hands over to a small state machine driven by what the body does ──
+T_FLIP, PUSH, SPIN = 8.12, 0.16, 520.0       # push-off start, its length [s], backward torque during the push [N·m]
+FLIP_UP = {**STAND, "hips": -0.2, "torso": [-0.35, 0, 0], "head": [-0.5, 0, 0], "hipL": [0.15, 0, 0.05], "hipR": [0.15, 0, -0.05],
+           "kneeL": 0.0, "kneeR": 0.0, "shoulderL": [-3.0, 0, 0.2], "shoulderR": [-3.0, 0, -0.2], "elbowL": -0.1, "elbowR": -0.1}
+TUCK = {**STAND, "torso": [0.55, 0, 0], "head": [0.4, 0, 0], "hipL": [-2.1, 0, 0.12], "hipR": [-2.1, 0, -0.12], "kneeL": 2.3, "kneeR": 2.3,
+        "shoulderL": [-1.0, 0, 0.2], "shoulderR": [-1.0, 0, -0.2], "elbowL": -1.6, "elbowR": -1.6}
+OPEN = {**STAND, "torso": [0.2, 0, 0], "head": [0.1, 0, 0], "hipL": [-0.7, 0, 0.08], "hipR": [-0.7, 0, -0.08], "kneeL": 0.7, "kneeR": 0.7,
+        "shoulderL": [-1.6, 0, 0.5], "shoulderR": [-1.6, 0, -0.5], "elbowL": -0.2, "elbowR": -0.2}
+OPEN_AT = -4.9                 # pelvis rotation [rad] where she opens out of the tuck to spot the floor
+flip = {"phase": "pre", "theta": 0.0, "t_land": None, "dz": 0.0, "dx": 0.0, "peak": 0.0}
+
 
 
 def pose_at(t):
@@ -130,14 +145,14 @@ for i in range(len(shapes)):                                   # no self-collisi
 
 # dumbbells: 4 kg each, bar along the forearm's z, gripped at the hand
 GRIP = np.array([0.0, -0.295, 0.01])
-dcfg = newton.ModelBuilder.ShapeConfig(density=7800.0, mu=0.6, restitution=0.25)
+dcfg = newton.ModelBuilder.ShapeConfig(density=1070.0, mu=0.6, restitution=0.2)   # cartoon-huge, 12 kg
 bells = []
 for s in "LR":
     p = world["elbow" + s] + GRIP
     d = b.add_body(xform=wp.transform(wp.vec3(*p), wp.quat_identity()), label=f"dumbbell{s}")
-    sh = [b.add_shape_box(d, xform=wp.transform(wp.vec3(0, 0, 0), wp.quat_identity()), hx=0.014, hy=0.014, hz=0.075, cfg=dcfg)]
-    for z in (-0.1, 0.1):
-        sh.append(b.add_shape_box(d, xform=wp.transform(wp.vec3(0, 0, z), wp.quat_identity()), hx=0.045, hy=0.045, hz=0.025, cfg=dcfg))
+    sh = [b.add_shape_box(d, xform=wp.transform(wp.vec3(0, 0, 0), wp.quat_identity()), hx=0.02, hy=0.02, hz=0.13, cfg=dcfg)]
+    for z in (-0.17, 0.17):
+        sh.append(b.add_shape_box(d, xform=wp.transform(wp.vec3(0, 0, z), wp.quat_identity()), hx=0.13, hy=0.13, hz=0.04, cfg=dcfg))
     for x in sh:
         for y in shapes: b.add_shape_collision_filter_pair(x, y)
     bells.append(d)
@@ -177,25 +192,63 @@ def set_targets(p):
     ctrl.joint_target_q.assign(tq)
 
 
+
+def blend(A, B, k):
+    k = 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, k)))
+    return {j: np.atleast_1d(A[j]).astype(float) + (np.atleast_1d(B[j]).astype(float) - np.atleast_1d(A[j]).astype(float)) * k for j in A}
+
+
+def soles(q):
+    return [q[body["knee" + s], :3] + qrot(q[body["knee" + s], 3:], [0, -0.46, 0.05]) for s in "LR"]
+
+
+def control(t):
+    """Target pose for time t; advances the flip state machine from the simulated body."""
+    if t < T_FLIP: return pose_at(t)
+    ph = flip["phase"]
+    if ph == "pre": flip["phase"] = ph = "push"
+    if ph == "push":
+        if t >= T_FLIP + PUSH: flip["phase"] = ph = "tuck"
+        else: return blend(DIP, FLIP_UP, (t - T_FLIP) / 0.08)
+    if ph == "tuck":
+        if flip["theta"] <= OPEN_AT: flip["phase"] = ph = "open"
+        else: return blend(FLIP_UP, TUCK, (t - T_FLIP - PUSH) / 0.12)
+    if ph == "open":
+        q = s0.body_q.numpy(); ss = soles(q)
+        if (min(x[1] for x in ss) < 0.04 and flip["theta"] < -5.3) or t - flip.setdefault("t_open", t) > 0.4:
+            flip["phase"] = ph = "landed"; flip["t_land"] = t
+            flip["dz"] = float(np.mean([x[2] for x in ss])) - 0.05; flip["dx"] = float(np.mean([x[0] for x in ss]))
+        else: return OPEN
+    k = t - flip["t_land"]
+    return blend(LAND, WIN, (k - 0.25) / 0.5) if k > 0.25 else blend(OPEN, LAND, k / 0.15)
+
+
 def apply_forces(t, p):
     q, qd = s0.body_q.numpy(), s0.body_qd.numpy()
     f = np.zeros((model.body_count, 6), np.float32)
-    # balance assist on the pelvis: upright (reference tilt) and over the feet
-    zr, yr = pelvis_ref(p)
-    qref = np.array([math.sin(p["hips"][0] / 2), 0, 0, math.cos(p["hips"][0] / 2)])
     pos, vel, om = q[H, :3], qd[H, :3], qd[H, 3:]
-    f[H, 3:] = 900 * rotvec(qref, q[H, 3:]) - 90 * om
-    f[H, 0] = 2500 * (0 - pos[0]) - 400 * vel[0]
-    f[H, 2] = 2500 * (zr - pos[2]) - 400 * vel[2]
-    if not (FLIGHT[0] <= t <= FLIGHT[1]):
-        f[H, 1] = 3000 * (yr - pos[1]) - 350 * vel[1]
+    ph = flip["phase"]
+    if ph in ("pre", "landed"):
+        # balance assist on the pelvis: upright (reference tilt) and over the feet; after the flip, over where she landed
+        zr, yr = pelvis_ref(p); zr += flip["dz"]; xr = flip["dx"]
+        ramp = 1.0 if ph == "pre" else min(1.0, (t - flip["t_land"]) / 0.35)
+        qref = np.array([math.sin(p["hips"][0] / 2), 0, 0, math.cos(p["hips"][0] / 2)])
+        f[H, 3:] = ramp * (900 * rotvec(qref, q[H, 3:])) - 90 * om
+        f[H, 0] = ramp * 2500 * (xr - pos[0]) - 400 * vel[0]
+        f[H, 2] = ramp * 2500 * (zr - pos[2]) - 400 * vel[2]
+        f[H, 1] = ramp * 3000 * (yr - pos[1]) - 350 * vel[1]
+    elif ph == "push":
+        # push-off: feet on the floor, legs extending; the spin she gets from the floor is helped here, and only here
+        f[H, 3] = -SPIN; f[H, 4:] = -40 * om[1:]
+        f[H, 0] = -600 * vel[0]; f[H, 2] = -1400 * min(vel[2], 0.0)   # feet planted: no sliding back yet
+    # tuck / open: no assist at all — free flight, the spin is whatever angular momentum she left the floor with
     # grip springs
     if t < RELEASE:
         for e, d in ((EL, bells[0]), (ER, bells[1])):
             ce = q[e, :3] + qrot(q[e, 3:], com[e]); g = q[e, :3] + qrot(q[e, 3:], GRIP)
             vg = qd[e, :3] + np.cross(qd[e, 3:], g - ce)
-            F = 3000 * (g - q[d, :3]) + 140 * (vg - qd[d, :3])
-            Tq = 20 * rotvec(q[e, 3:], q[d, 3:]) + 0.6 * (qd[e, 3:] - qd[d, 3:])
+            F = 9000 * (g - q[d, :3]) + 450 * (vg - qd[d, :3])
+            Tq = 160 * rotvec(q[e, 3:], q[d, 3:]) + 5 * (qd[e, 3:] - qd[d, 3:])
             f[d, :3] += F; f[d, 3:] += Tq
             f[e, :3] -= F; f[e, 3:] += np.cross(g - ce, -F) - Tq
     s0.body_f.assign(f)
@@ -205,22 +258,22 @@ order = JN + ["dumbbellL", "dumbbellR"]; idx = [body[n] for n in JN] + bells
 frames = []
 def rec(): frames.append(np.round(s0.body_q.numpy()[idx], 5).tolist())
 rec()
-peak = 0.0
 for k in range(int(DUR * FPS)):
     for sub in range(SUB):
         t = (k * SUB + sub) * dt
-        p = pose_at(t); set_targets(p)
+        p = control(t); set_targets(p)
         s0.clear_forces(); apply_forces(t, p)
         pipe.collide(s0, contacts); solver.step(s0, s1, ctrl, contacts, dt); s0, s1 = s1, s0
+        if flip["phase"] in ("push", "tuck", "open"): flip["theta"] += float(s0.body_qd.numpy()[H, 3]) * dt
     rec()
     q = s0.body_q.numpy()
     if np.isnan(q).any(): sys.exit(f"blew up at frame {k}")
-    feet = min(q[body["kneeL"], 1], q[body["kneeR"], 1]) - 0.46
-    if FLIGHT[0] <= t <= FLIGHT[1]: peak = max(peak, feet)
-    if k % 15 == 0:
+    if flip["phase"] in ("tuck", "open"): flip["peak"] = max(flip["peak"], q[H, 1])
+    if 8.0 <= t <= 9.5 or k % 15 == 0:
+        if t >= 8.0: print(f"    {flip['phase']:6s} theta={math.degrees(flip['theta']):7.1f} deg", end="")
         print(f"  t={t:5.2f}  pelvis y={q[H, 1]:.3f} z={q[H, 2]:+.3f}  knees y={q[body['kneeL'], 1]:.2f}  "
               f"dumbbells y={q[bells[0], 1]:.2f},{q[bells[1], 1]:.2f}", flush=True)
-print(f"jump: knees rose {peak:+.3f} m above standing knee height")
+print(f"backflip: rotated {math.degrees(flip['theta']):.0f} deg, pelvis peak {flip['peak']:.2f} m, landed at t={flip['t_land']}")
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 json.dump({"fps": FPS, "bodies": order, "parent": PARENT, "frames": frames, "release": RELEASE},
           open(OUT, "w"), separators=(",", ":"))

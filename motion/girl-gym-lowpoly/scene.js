@@ -1,11 +1,12 @@
 // BRIEF — the girl from girl-lockers-lowpoly works out in a gym, 10 s, with physically simulated movement.
 // The motion is not keyframed: physics/sim_gym.py simulates her in NVIDIA Newton (joint motors chasing a workout
-// routine, gravity, momentum, ground contact, two 4 kg dumbbells on a grip spring) → gym-sim.json, played back here.
-//   0–1.5   stands with the dumbbells, curls them up to the shoulders
-//   1.5–4.8 two squats in the front rack
+// routine, gravity, momentum, ground contact, two huge 12 kg dumbbells on a grip spring) → gym-sim.json, played back here.
+//   0–4.3   two squats holding huge 12 kg dumbbells at her sides
+//   4.3–5.0 curls them up to the shoulders
 //   5.0–6.9 two overhead presses
 //   7.3     lowers her arms and lets go: the dumbbells drop, bounce and roll on the rubber floor
-//   7.5–8.2 shakes her arms out · 8.2–9.2 dips and jumps (22 cm, only the legs) · lands in a victory pose
+//   7.5–7.8 shakes her arms out
+//   7.8–9.0 backflip: dip, push-off, tuck (spins faster), open, land · then a victory pose
 // Same look as the locker-room scene: her < 300-triangle model with the scanned photo crops, a box-and-plane gym,
 // 270×480 render, vertex snapping, ordered dither, nearest-neighbour upscale.
 import { ease, range, wiggle } from '/lib/motion.js';
@@ -56,15 +57,17 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
   box(2.48, 1.68, 0.02, flat(0x3c3d42), [0.2, 1.6, -1.585]);
   // lettering
   const word = (txt, col, w, h, p) => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
-    g.fillStyle = col; g.font = '46px Tag'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 128, 34);
+    g.fillStyle = col; g.font = '34px Tag'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 128, 34);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), psx(new THREE.MeshBasicMaterial({ map: t, transparent: true }))); m.position.set(...p); scene.add(m); return m; };
-  word('LIFT HEAVY', '#e9c445', 1.3, 0.33, [0.05, 2.62, -1.57]);
+  word('LIFT HEAVY', '#e9c445', 1.0, 0.25, [0.0, 2.5, -1.57]);
   // dumbbell rack on the right
   const IRON = flat(0x26272b), CHROME = flat(0xb9bcc2), RED = flat(0xb8322c);
-  const bell = (len, r, mat) => { const g = new THREE.Group();
-    add(new THREE.CylinderGeometry(0.012, 0.012, len + 0.04, 5), CHROME, [0, 0, 0], [PI / 2, 0, 0], g);
-    for (const z of [-len / 2, len / 2]) add(new THREE.CylinderGeometry(r, r, 0.05, 6), mat, [0, 0, z], [PI / 2, 0, 0], g); return g; };
+  const bell = (len, r, mat, th = 0.05, bar = 0.012) => { const g = new THREE.Group();
+    add(new THREE.CylinderGeometry(bar, bar, len + 0.06, 5), CHROME, [0, 0, 0], [PI / 2, 0, 0], g);
+    for (const z of [-len / 2, len / 2]) add(new THREE.CylinderGeometry(r, r, th, 8), mat, [0, 0, z], [PI / 2, 0, 0], g);
+    if (th > 0.05) for (const z of [-len / 2, len / 2]) add(new THREE.CylinderGeometry(r * 0.55, r * 0.55, th + 0.012, 8), CHROME, [0, 0, z], [PI / 2, 0, 0], g);
+    return g; };
   box(0.5, 0.06, 1.6, flat(0x3b3c41), [1.75, 0.55, -0.4], [0, 0, 0]); box(0.5, 0.06, 1.6, flat(0x3b3c41), [1.75, 0.95, -0.4], [0, 0, -0.25]);
   for (const x of [1.55, 1.95]) for (const z of [-1.15, 0.35]) box(0.05, 0.95, 0.05, IRON, [x, 0.475, z]);
   for (let i = 0; i < 6; i++) { const r = 0.035 + i * 0.006;
@@ -119,7 +122,7 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
     m.material = lam(T[m.userData.crop]);
   }
   // her two dumbbells (bar along local z, like the simulated bodies)
-  const dumb = ['dumbbellL', 'dumbbellR'].map(k => { const g = new THREE.Group(); const b = bell(0.2, 0.045, RED);
+  const dumb = ['dumbbellL', 'dumbbellR'].map(k => { const g = new THREE.Group(); const b = bell(0.34, 0.14, RED, 0.08, 0.022);   // huge: 12 kg in the simulation
     g.add(b); scene.add(g); return { k, g }; });
 
   /* ── post: 270×480 → quantise + Bayer dither ── */
@@ -143,6 +146,13 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
     P.set(lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k));
     Q.set(a[3], a[4], a[5], a[6]); Qb.set(b[3], b[4], b[5], b[6]); Q.slerp(Qb, k); return Q; };
 
+  // her face over time (head body + face offset), smoothed over ±0.3 s so the camera glides
+  const face = SIM.frames.map(f => { const h = f[idx.head]; const q = new THREE.Quaternion(h[3], h[4], h[5], h[6]);
+    return V3(-0.05, 0.12, 0.08).applyQuaternion(q).add(V3(h[0], h[1], h[2])); });
+  const headSmooth = face.map((_, i) => { const a = V3(); let n = 0;
+    for (let j = i - 9; j <= i + 9; j++) { const w = 1 - Math.abs(j - i) / 10; a.addScaledVector(face[Math.max(0, Math.min(face.length - 1, j))], w); n += w; }
+    return a.multiplyScalar(1 / n); });
+  const fill = new THREE.DirectionalLight(0xfff0e6, 0.7); scene.add(fill); scene.add(fill.target);   // soft key on her face from the camera side
   const camPos = V3(), camLook = V3();
   return {
     update(t) {
@@ -157,13 +167,20 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
       for (const d of dumb) { pose(fa, fb, k, d.k); d.g.position.copy(P); d.g.quaternion.copy(Q); }
 
       /* camera: 3/4 front, drifts round her; eases lower for the squats, back up and in for the jump */
-      const orbit = lerp(0.42, -0.22, E.inOutCubic(range(t, 0, 10)));
-      const low = Math.sin(range(t, 1.4, 4.9) * PI) * 0.18, rise = E.inOutCubic(range(t, 8.0, 9.6));
-      const dist = lerp(3.9, 3.55, rise);
-      camPos.set(Math.sin(orbit) * dist, 1.3 - low + rise * 0.15, 0.25 + Math.cos(orbit) * dist);
-      camLook.set(0, 1.0 - low * 0.5 + rise * 0.12, 0.05);
+      /* camera: nearly frontal, follows her face (smoothed) and keeps it centred, at eye level */
+      const orbit = lerp(0.16, -0.1, E.inOutCubic(range(t, 0, 10)));
+      const hf = headSmooth[Math.min(headSmooth.length - 1, Math.round(t * SIM.fps))], dist = 2.55;
+      camLook.set(hf.x, hf.y - 0.32, hf.z);
+      camPos.set(hf.x + Math.sin(orbit) * dist, hf.y - 0.12, hf.z + Math.cos(orbit) * dist);
+      // the backflip: ease out to a steady wide shot of the whole arc, then back onto her face
+      const wide = E.inOutCubic(range(t, 7.75, 8.1)) * (1 - E.inOutCubic(range(t, 9.25, 9.75)));
+      if (wide > 0) {
+        camLook.lerp(V3(0, 1.0, -0.45), wide);
+        camPos.lerp(V3(0.55, 1.15, 3.2), wide);
+      }
       camera.position.copy(camPos); camera.position.x += wiggle(t, 0.3, 1) * 0.01; camera.position.y += wiggle(t, 0.25, 2) * 0.008;
       camera.lookAt(camLook); camera.updateMatrixWorld();
+      fill.position.copy(camera.position).add(V3(0.4, 0.5, 0)); fill.target.position.copy(camLook);
     },
     render() {
       renderer.setRenderTarget(rt); renderer.render(scene, camera);
