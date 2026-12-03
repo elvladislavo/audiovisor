@@ -34,6 +34,7 @@ export async function buildMCFace({ THREE, load }) {
     [-0.15, 0.33, 0.04], [0.16, 0.05, -0.1], [-0.16, 0.04, -0.1], [0.1, -0.04, -0.17], [-0.1, -0.05, -0.17], [0, -0.07, -0.18],
     [0.17, 0.24, -0.1], [-0.17, 0.22, -0.1], [0.08, 0.36, 0.12], [-0.08, 0.37, 0.12]];
   for (const [x, y, z] of clumps) add(head, new THREE.IcosahedronGeometry(0.045 + r() * 0.02, 0), HAIR, [x, y, z], [r() * 3, r() * 3, 0]);
+  head.scale.setScalar(0.84);                                                                                    // smaller head (scales about the neck)
   // neck
   add(J.torso, new THREE.BoxGeometry(0.12, 0.08, 0.12), SKIN, [0, 0.64, 0]);
 

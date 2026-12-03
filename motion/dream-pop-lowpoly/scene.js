@@ -246,7 +246,7 @@ export async function setup(ctx) {
       const wob = range(t, 9.9, T_POP), sw = 1 + 0.06 * E.inQuad(wob);
       big.visible = !popped; trail.forEach((g, i) => { g.visible = t < T_POP + i * 0.07; g.scale.setScalar(1 + Math.sin(t * 2 + i) * 0.04); });
       big.scale.set(sw * (1 + Math.sin(t * 22) * 0.025 * wob + Math.sin(t * 1.3) * 0.008), sw * (1 + Math.cos(t * 22) * 0.025 * wob + Math.cos(t * 1.2) * 0.008), 1);
-      if (popped) { for (const o of bubbles) o.visible = false; dreamFloor.visible = false; }
+      for (const o of bubbles) o.visible = !popped; dreamFloor.visible = !popped;   // set every frame (the replay samples the pop during setup)
       shards.forEach(s => { const d = t - T_POP; s.m.visible = d > 0 && d < 1.1; if (!s.m.visible) return;
         s.m.position.copy(s.p0).addScaledVector(s.v, d).add(V3(0, -4.9 * d * d, 0)); s.m.rotation.set(s.spin.x * d, s.spin.y * d, s.spin.z * d); s.m.scale.setScalar(1 - d / 1.1); });
       { const d = t - T_POP; POP.visible = d > 0 && d < 0.75; POP.position.set(0, 1.4, 1.0); POP.scale.set(2.4, 1.2, 1).multiplyScalar(Math.max(0.01, E.outBack(clamp01(d / 0.18), 3)) * (1 + d * 0.3));
@@ -280,11 +280,11 @@ export async function setup(ctx) {
         mcX += side * 0.16 * amp; Pm.drop -= Math.abs(s) * 0.035 * amp;
         Pm.torso[2] += -side * 0.07 * amp; Pm.hips[2] += side * 0.05 * amp; Pm.head[2] = side * 0.08 * amp;
         const lift = Math.max(0, s), lift2 = Math.max(0, -s);
-        Pm.hipL[0] -= 0.35 * lift * amp; Pm.kneeL += 0.6 * lift * amp; Pm.hipR[0] -= 0.35 * lift2 * amp; Pm.kneeR += 0.6 * lift2 * amp;
+        Pm.hipL[0] -= 0.35 * lift * amp; Pm.kneeL[0] += 0.6 * lift * amp; Pm.hipR[0] -= 0.35 * lift2 * amp; Pm.kneeR[0] += 0.6 * lift2 * amp;
         const spin = E.inOutCubic(range(t, 16.4, 17.6)) + E.inOutCubic(range(t, 20.0, 20.9)) * 0;
         mcRy = lerp(0.42, 0.12, clamp01((t - 14.6) / 1.2)) + spin * PI * 2 + Math.sin(ph / 2) * 0.18 * amp;
         dip = E.inOutCubic(range(t, 19.0, 19.5)) * (1 - E.inOutCubic(range(t, 20.0, 20.6)));
-        Pm.torso[0] += 0.4 * dip; Pm.hipL[0] -= 0.25 * dip; Pm.kneeL += 0.45 * dip; Pm.drop -= 0.08 * dip; Pm.hipR[0] += 0.3 * dip;
+        Pm.torso[0] += 0.4 * dip; Pm.hipL[0] -= 0.25 * dip; Pm.kneeL[0] += 0.45 * dip; Pm.drop -= 0.08 * dip; Pm.hipR[0] += 0.3 * dip;
         Pm.head[0] += 0.25 * dip;
       }
       if (daze > 0) { Pm.head = [0.12 + Math.sin(t * 7) * 0.1 * daze, Math.sin(t * 5.3) * 0.3 * daze, Math.cos(t * 7) * 0.12 * daze]; Pm.torso[2] += Math.sin(t * 3.5) * 0.06 * daze; }
@@ -315,7 +315,7 @@ export async function setup(ctx) {
       const held = t >= 14.05;
       if (held) {
         const b = (t - 14.05) / 0.25;
-        Pg.kneeL += Math.sin(b * PI) * 0.22; Pg.kneeR += Math.sin(b * PI + 1.6) * 0.22;
+        Pg.kneeL[0] += Math.sin(b * PI) * 0.22; Pg.kneeR[0] += Math.sin(b * PI + 1.6) * 0.22;
         const look = E.inOutCubic(range(t, 14.2, 14.6)) * (1 - E.inOutCubic(range(t, 15.0, 15.4))) + E.inOutCubic(range(t, 17.8, 18.3));
         Pg.head = [lerp(0.05, 0.1, look), lerp(0.25, -0.75, look), lerp(-0.3, 0.1, look)];                                       // to the camera / to him
         Pg.torso = [-0.1 - 0.15 * dip, 0, 0];
