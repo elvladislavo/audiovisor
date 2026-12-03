@@ -122,5 +122,44 @@
   ],
   "duration": 4.8,
   "cut": true
+ },
+ "dream-pop-lowpoly": {
+  "at": 10.3,
+  "select": [
+   "3",
+   "4"
+  ],
+  "gravity": 30.0,
+  "tone": 0.35,
+  "ground": -3.2,
+  "duration": 1.4,
+  "push": {
+   "3": [
+    0.1,
+    4.0,
+    0.4
+   ],
+   "4": [
+    0.15,
+    5.0,
+    0.3
+   ]
+  },
+  "static_max_y": -2.0,
+  "spin": {
+   "3": [
+    0,
+    0,
+    3.0
+   ],
+   "4": [
+    1.2,
+    0,
+    -1.0
+   ]
+  },
+  "ground_ke": 20000,
+  "ground_kd": 40,
+  "ground_mu": 1.2
  }
 }

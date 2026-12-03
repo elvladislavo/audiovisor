@@ -74,6 +74,20 @@ torque helps start the spin while her feet are on the floor. Light leg damping l
 clears about a metre. In the air there's no assist: tucking speeds the spin up
 and opening out slows it down.
 
+## Dream pop: the kittens fall out of the bubble (generic pipeline, `scenes.json` → `dream-pop-lowpoly`)
+
+```
+node physics/export_rig.mjs motion/dream-pop-lowpoly/scene.js --at 10.3
+python physics/sim_scene.py dream-pop-lowpoly
+```
+
+At the pop (10.3 s) Tabby and the dream kitten become ragdolls: body, head, tail and paw joints with weak muscle tone
+(0.35), scene gravity 30 m/s² (the kittens are drawn ~4× life size). The pop tosses them up (`push`) and sets them
+spinning (`spin`, new). They fall 3.2 m onto the forest floor, which is springy (`ground_ke` / `ground_kd`, new) for a
+cartoon bounce. Colliders exported above 2 m below the dream (`static_max_y`, new) are ignored, so the dream's own floor
+and the bubbles don't catch them. They land about 0.9 m apart at 10.95 s and 11.04 s, where the scene puts its dust
+clouds.
+
 ## Pool shot (`sim_pool.py`, used by motion/pool-hug-lowpoly)
 
 ```bash

@@ -12,7 +12,9 @@ Settings per scene live in physics/scenes.json:
     donor     {root: other root} unanimated joints borrow the motion range of the same joint in another rig
     links     {root: body} connect separately posed parts (pivot still found from the animation)
     gravity   m/s² in scene units (scenes drawn bigger than life need more: the meow kitten is ~10× life size)
-    ground    floor height (a plane), or null for none
+    ground    floor height (a plane), or null for none; ground_ke / ground_kd / ground_mu make it springy (cartoon bounce)
+    static_max_y  ignore exported static colliders above this height
+    spin      optional {path: [wx, wy, wz]} extra angular velocity of a free root at `at`
     push      optional {path: [vx, vy, vz]} extra velocity added to a free root at `at`
     throw     optional [{target, from, radius, speed, aim}] balls lobbed at a body (aim: offset from its origin)
     slowmo    optional [factor, until]: the scene runs at factor × real time from `at` until `until`
@@ -59,9 +61,11 @@ g = cfg.get("gravity", 9.81)
 b = newton.ModelBuilder(up_axis=newton.Axis.Y, gravity=(0.0, -g, 0.0))
 if cfg.get("ground", 0) is not None:
     gy = cfg.get("ground", 0)
-    b.add_shape_box(-1, xform=wp.transform(wp.vec3(0, gy - 0.5, 0), wp.quat_identity()), hx=200, hy=0.5, hz=200)
+    gk = {k: cfg[f"ground_{k}"] for k in ("ke", "kd", "mu") if f"ground_{k}" in cfg}      # optional springy ground (cartoon bounce)
+    b.add_shape_box(-1, xform=wp.transform(wp.vec3(0, gy - 0.5, 0), wp.quat_identity()), hx=200, hy=0.5, hz=200,
+                    cfg=newton.ModelBuilder.ShapeConfig(**gk) if gk else None)
 for s in rig.d["statics"]:
-    if s["path"] in cfg.get("skip_static", []): continue
+    if s["path"] in cfg.get("skip_static", []) or s["center"][1] > cfg.get("static_max_y", 1e9): continue
     b.add_shape_box(-1, xform=wp.transform(wp.vec3(*s["center"]), wp.quat(*s["quat"])), hx=s["half"][0], hy=s["half"][1], hz=s["half"][2])
 
 built = rig.add_to_builder(b, AT, cfg["select"], tone=cfg.get("tone", 0.3), tone_damping=cfg.get("tone_damping", 0.08),
@@ -88,6 +92,7 @@ built.set_initial_velocity(model, s0)
 SLOW, UNTIL = (cfg["slowmo"] + [None])[:2] if cfg.get("slowmo") else (1.0, None)
 qd = s0.joint_qd.numpy() / SLOW; st = model.joint_qd_start.numpy()
 for path, v in cfg.get("push", {}).items(): qd[st[built.joints[path]]:st[built.joints[path]] + 3] += v
+for path, w in cfg.get("spin", {}).items(): qd[st[built.joints[path]] + 3:st[built.joints[path]] + 6] += w     # angular velocity of a free root
 for ball, v, _ in throws: j = model.body_count and list(model.joint_child.numpy()).index(ball); qd[st[j]:st[j] + 3] = v
 s0.joint_qd.assign(qd)
 newton.eval_fk(model, s0.joint_q, s0.joint_qd, s0)

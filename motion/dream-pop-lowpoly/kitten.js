@@ -1,0 +1,1 @@
+../kitten-dream-lowpoly/scene.js
