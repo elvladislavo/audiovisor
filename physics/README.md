@@ -58,6 +58,19 @@ Settings per scene: `at`, `select`, `tone` (relative stiffness: 1 = just holds a
 (scenes built bigger than life need more: kittens ×4, the meow close-up ×15), `push`, `throw`, `anchor`, `links`, `donor`,
 `slowmo` and `cut`. They're documented at the top of `sim_scene.py`.
 
+## Gym workout: the locker-room girl, driven by motors (`sim_gym.py`)
+
+```bash
+python physics/sim_gym.py      # ~40 s → motion/girl-gym-lowpoly/gym-sim.json
+node .claude/skills/text-to-3d-motion/scripts/render.mjs motion/girl-gym-lowpoly/scene.js --width 270 --height 480 --out gym.mp4
+```
+
+Her 11-joint figure is rebuilt as Newton links with motors on every joint that chase a workout routine. Gravity,
+momentum, ground contact and two 4 kg dumbbells shape the movement: she curls them, does 2 squats and 2 presses,
+then drops them (they bounce and roll), shakes out, and jumps 22 cm off her legs alone. A balance assist keeps her
+pelvis upright and over her feet, because the figure has no ankles to balance with. The assist never lifts her, and
+it's off for the jump.
+
 ---
 
 # The MC as a hand-built ragdoll
