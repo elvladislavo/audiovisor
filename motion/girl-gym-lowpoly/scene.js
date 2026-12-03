@@ -107,7 +107,8 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
   part(new THREE.CylinderGeometry(0.13, 0.17, 0.09, 7), 'fur', [0, 0.47, 0.0], torso, [1, 1, 0.8]);                  // fur collar
   add(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 5), flat(0x19191c), [0, 0.0, -0.01], null, head);                        // hood / neck
   // head: face in front, a fuzzy dome of hat fur over it, ear flaps hanging down both sides and the back
-  part(new THREE.IcosahedronGeometry(0.092, 1), 'face', [0, 0.11, 0.035], head, [0.95, 1.18, 0.95]);
+  part(new THREE.IcosahedronGeometry(0.1, 1), 'face', [0, 0.11, 0.035], head, [0.95, 1.18, 0.95]);
+  add(new THREE.IcosahedronGeometry(0.15, 1), flat(0x2b1e17), [0, 0.13, -0.045], null, head).scale.set(1, 1, 0.88);   // dark hair filling the hat, so it's closed from every side
   part(fuzz(new THREE.SphereGeometry(0.165, 8, 4, 0, 2 * PI, 0, PI * 0.52), 0.03), 'fur', [0, 0.205, -0.02], head, [1.08, 1.0, 1.08]);
   for (const sx of [1, -1]) part(fuzz(new THREE.BoxGeometry(0.075, 0.24, 0.17, 1, 2, 1), 0.025), 'head', [sx * 0.14, 0.06, -0.01], head, null, [0, 0, sx * 0.08], 'headFlaps');
   part(fuzz(new THREE.BoxGeometry(0.26, 0.22, 0.07, 2, 2, 1), 0.025), 'fur', [0, 0.06, -0.115], head);
@@ -134,7 +135,7 @@ export async function setup({ THREE, renderer, scene, camera, width, height, ass
     for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld);
       uv[i * 2] = (v.x - bb.min.x) / (bb.max.x - bb.min.x); uv[i * 2 + 1] = (v.y - bb.min.y) / (bb.max.y - bb.min.y); }
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    m.material = lam(T[m.userData.crop]);
+    m.material = lam(T[m.userData.crop]); if (m.userData.crop === 'fur' || m.userData.crop === 'head') m.material.side = THREE.DoubleSide;
     tris += (g.index ? g.index.count : pa.count) / 3;
   }
   console.log(`[scene] her model: ${tris} triangles`);
