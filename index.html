@@ -72,6 +72,7 @@ opacity:0;transition:opacity .35s;pointer-events:none;filter:saturate(.5) contra
   display:flex;justify-content:space-between;gap:10px;
   font-size:12.5px;color:var(--sage);pointer-events:none;
 }
+.stamp #presetName{color:var(--ivory);font-weight:500}
 .stamp b{font-weight:500;color:var(--amber)}
 .stamp .src{color:var(--dim);font-weight:300;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
 
@@ -199,12 +200,14 @@ body.dragging .drop{display:grid}
   <div class="well empty" id="well" data-monitor="off">
     <video id="monitor" playsinline muted></video>
     <canvas id="scope"></canvas>
-    <div class="stamp"><span><b id="modeName">Spectrum</b> <span id="rateTag"></span></span><span class="src" id="srcName"></span></div>
+    <div class="stamp"><span><b id="modeName">Dream</b> <span id="presetName"></span> <span id="rateTag"></span></span><span class="src" id="srcName"></span></div>
     <div class="blank">
       <button class="btn primary" style="width:auto" id="pickBig">Choose a file</button>
       <p>Music, a voice memo, a screen recording, a video from your camera roll. Nothing leaves your phone.</p>
     </div>
     <div class="wellbtn">
+      <button class="chip" id="nextBtn" title="Generate a new visual (N)">New look</button>
+      <button class="chip" id="holdBtn" aria-pressed="false" title="Keep this visual (H)">Hold</button>
       <button class="chip" id="monToggle" aria-pressed="false" disabled>Video</button>
       <button class="chip" id="fsBtn">Expand</button>
     </div>
@@ -227,7 +230,8 @@ body.dragging .drop{display:grid}
   </div>
 
   <nav class="modes" id="modes" aria-label="Visualiser style">
-    <button data-mode="spectrum" aria-pressed="true">Spectrum</button>
+    <button data-mode="dream" aria-pressed="true">Dream</button>
+    <button data-mode="spectrum" aria-pressed="false">Spectrum</button>
     <button data-mode="scope" aria-pressed="false">Oscilloscope</button>
     <button data-mode="radial" aria-pressed="false">Radial</button>
     <button data-mode="gram" aria-pressed="false">Spectrogram</button>
@@ -305,7 +309,7 @@ body.dragging .drop{display:grid}
 
   <footer>
     <p>Everything runs in the browser on this device. Your files are never uploaded.</p>
-    <p class="hint">On iPhone: if the visualiser moves but you hear nothing, flick the ring/silent switch. Press space to play, ← → to scrub, M to change the look.</p>
+    <p class="hint">On iPhone: if the visualiser moves but you hear nothing, flick the ring/silent switch. Press space to play, ← → to scrub, M to change the style. In Dream, tap the picture or press N for a brand-new look, H to hold one.</p>
   </footer>
 </div>
 
@@ -356,7 +360,7 @@ function initAudio(){
 const wake = () => { if(ac && ac.state!=="running") ac.resume().catch(()=>{}); };
 
 /* ───────── state ───────── */
-let mode="spectrum", sens=1, trails=true, loop=false, mono=false;
+let mode="dream", sens=1, trails=true, loop=false, mono=false;
 let decoded=null, currentFile=null, wavBlob=null, wavName="audio.wav";
 let inPt=0, outPt=0, duration=0, live=false;
 
@@ -503,6 +507,248 @@ function drawTide(){
   ctx.globalAlpha=1;
 }
 
+/* ───────── dream: generative feedback visuals (WebGL2) ───────── */
+const Dream = (() => {
+  const glc = document.createElement("canvas");
+  const gl = glc.getContext("webgl2",{alpha:false,antialias:false,depth:false,preserveDrawingBuffer:true});
+  if(!gl) return null;
+  const floatOK = !!gl.getExtension("EXT_color_buffer_float");
+
+  const VS = `#version 300 es
+  in vec2 aP; out vec2 vUv;
+  void main(){ vUv=aP*.5+.5; gl_Position=vec4(aP,0.,1.); }`;
+
+  /* feedback pass: warp last frame, fade it, recolour it, paint new ink from the audio */
+  const FB = `#version 300 es
+  precision highp float;
+  uniform sampler2D uPrev, uAudio;
+  uniform vec2 uRes;
+  uniform float uT, uBass, uMid, uTreb, uBeat, uLevel;
+  uniform float uZoom, uRot, uSwirl, uRipAmp, uRipFreq, uRipSpeed, uWarp, uDriftX, uDriftY;
+  uniform float uDecay, uHueStep, uBlur, uPunch;
+  uniform vec4 uWave;
+  uniform float uWaveAmp, uWaveR, uThick, uOrbN, uInk, uLineSpin, uPalSpeed;
+  uniform vec3 uPa, uPb, uPc, uPd;
+  in vec2 vUv; out vec4 o;
+  const float TAU=6.2831853;
+  vec3 pal(float t){ return uPa+uPb*cos(TAU*(uPc*t+uPd)); }
+  float wav(float x){ return texture(uAudio,vec2(x,.25)).r; }
+  float spc(float x){ return texture(uAudio,vec2(x,.75)).r; }
+  vec3 hue(vec3 c,float a){ const vec3 k=vec3(.57735); float ca=cos(a); return c*ca+cross(k,c)*sin(a)+k*dot(k,c)*(1.-ca); }
+  void main(){
+    float asp=uRes.x/uRes.y;
+    vec2 p=(vUv-.5)*vec2(asp,1.);
+    float r=length(p), a=atan(p.y,p.x);
+
+    /* where did this pixel come from last frame? */
+    float z=uZoom*(1.+.035*uBass+uBeat*uPunch*.05);
+    float sa=a+uRot+uSwirl*(.6-r)*(1.+uMid);
+    float sr=r/z+uRipAmp*sin(r*uRipFreq-uT*uRipSpeed)*(.5+uMid);
+    vec2 q=vec2(cos(sa),sin(sa))*sr;
+    q+=uWarp*.012*vec2(sin(q.y*4.+uT*.7)+sin(q.y*9.-uT*1.3)*.5, cos(q.x*4.-uT*.6)+cos(q.x*7.+uT)*.5);
+    q+=vec2(uDriftX,uDriftY)*.006*vec2(sin(uT*.21),cos(uT*.17));
+    vec2 su=q/vec2(asp,1.)+.5, px=1./uRes;
+    vec3 c=texture(uPrev,su).rgb;
+    vec3 bl=(texture(uPrev,su+vec2(px.x,0)).rgb+texture(uPrev,su-vec2(px.x,0)).rgb
+           +texture(uPrev,su+vec2(0,px.y)).rgb+texture(uPrev,su-vec2(0,px.y)).rgb)*.25;
+    c=mix(c,bl,uBlur);
+    c=hue(c,uHueStep);
+    c=max(c*uDecay-.0025,0.);
+
+    /* new ink */
+    float ang=abs(fract(a/TAU+.25)*2.-1.);           /* seamless 0..1..0 around the circle */
+    float th=uThick*(1.+uTreb*.8);
+    float ink=0.;
+    float R=uWaveR*(1.+.3*uBass);
+    ink+=uWave.x*smoothstep(th,0.,abs(r-(R+wav(ang)*uWaveAmp)));
+    float ls=uT*uLineSpin; vec2 lp=mat2(cos(ls),-sin(ls),sin(ls),cos(ls))*p;
+    ink+=uWave.y*smoothstep(th,0.,abs(lp.y-wav(clamp(lp.x/asp+.5,0.,1.))*uWaveAmp*1.6));
+    float orb=0.;
+    for(int i=0;i<8;i++){
+      float fi=float(i); if(fi>=uOrbN) break;
+      float s=spc(fi/8.+.03), ph=uT*(.35+.07*fi)+fi*2.4;
+      vec2 c0=vec2(sin(ph*1.3)*asp*.6,cos(ph*.9))*.33*(.55+s);
+      float d=length(p-c0), w=.012+.05*s;
+      orb+=exp(-d*d/(w*w))*(.35+s);
+    }
+    ink+=uWave.z*orb;
+    ink+=uWave.w*smoothstep(th*1.4,0.,abs(r-R*.55-spc(ang)*.32));
+    ink*=uInk*(.55+uLevel*1.4)*(1.+uBeat*.7);
+    vec3 col=pal(ang*.5+r*.8+uT*uPalSpeed)*ink;
+    c=max(c,col)+col*.12;
+    o=vec4(c,1.);
+  }`;
+
+  /* display pass: kaleidoscope fold (morphing between two), tonemap, vignette */
+  const DS = `#version 300 es
+  precision highp float;
+  uniform sampler2D uTex; uniform vec2 uRes;
+  uniform float uSymA,uSymB,uMirA,uMirB,uMix,uBeat,uT;
+  in vec2 vUv; out vec4 o;
+  vec2 kal(vec2 p,float n,float m){
+    if(n>1.5){ float r=length(p),a=atan(p.y,p.x)+uT*.03,s=6.2831853/n; a=mod(a,s); if(m>.5)a=abs(a-s*.5); p=vec2(cos(a),sin(a))*r; }
+    else if(m>.5) p.x=abs(p.x);
+    return p;
+  }
+  vec3 samp(vec2 p,float n,float m){ float asp=uRes.x/uRes.y; return texture(uTex,kal(p,n,m)/vec2(asp,1.)+.5).rgb; }
+  void main(){
+    float asp=uRes.x/uRes.y; vec2 p=(vUv-.5)*vec2(asp,1.);
+    vec3 c=mix(samp(p,uSymA,uMirA),samp(p,uSymB,uMirB),uMix);
+    c=1.-exp(-c*(1.5+uBeat*.5));
+    vec2 v=vUv-.5; c*=1.-.55*dot(v,v);
+    o=vec4(pow(c,vec3(.9)),1.);
+  }`;
+
+  function prog(fs){
+    const p=gl.createProgram();
+    for(const [t,src] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fs]]){
+      const s=gl.createShader(t); gl.shaderSource(s,src); gl.compileShader(s);
+      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p,s);
+    }
+    gl.bindAttribLocation(p,0,"aP"); gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const u={}, n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);
+    for(let i=0;i<n;i++){ const nm=gl.getActiveUniform(p,i).name; u[nm]=gl.getUniformLocation(p,nm); }
+    return {p,u};
+  }
+  let fbP, dsP;
+  try{ fbP=prog(FB); dsP=prog(DS); }catch(e){ console.warn(e); return null; }
+
+  const vb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,vb);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+
+  const AW=512, aud=new Float32Array(AW*2);
+  const audTex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,audTex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.R16F,AW,2,0,gl.RED,gl.FLOAT,aud);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+
+  let tex=[], fbo=[], cur=0, gw=0, gh=0;
+  function alloc(w,h){
+    tex.forEach(t=>gl.deleteTexture(t)); fbo.forEach(f=>gl.deleteFramebuffer(f)); tex=[]; fbo=[];
+    for(let i=0;i<2;i++){
+      const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+      if(floatOK) gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,w,h,0,gl.RGBA,gl.HALF_FLOAT,null);
+      else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.MIRRORED_REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.MIRRORED_REPEAT);
+      const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+      gl.viewport(0,0,w,h); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+      tex.push(t); fbo.push(f);
+    }
+    gw=w; gh=h; glc.width=w; glc.height=h;
+  }
+
+  /* ── presets: every one is rolled fresh from a seed ── */
+  const ADJ=["Amber","Velvet","Neon","Glass","Solar","Hollow","Liquid","Silent","Electric","Lunar","Cobalt","Ember","Prism","Feral","Opal","Saffron","Molten","Paper","Static","Coral","Indigo","Midnight","Copper","Ghost"];
+  const NOUN=["Bloom","Tide","Engine","Garden","Cathedral","Reactor","Halo","Current","Lattice","Nebula","Orchard","Vortex","Mirage","Ribbon","Furnace","Aurora","Harbor","Choir","Iris","Comet","Atlas","Lagoon","Spiral","Veil"];
+  function rng(seed){ return ()=>{ seed|=0; seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+  function roll(seed){
+    const R=rng(seed), rnd=(a,b)=>a+(b-a)*R(), pick=a=>a[R()*a.length|0], maybe=(p,v)=>R()<p?v:0;
+    const wave=[0,0,0,0]; wave[R()*4|0]=1; if(R()<.55) wave[R()*4|0]+=rnd(.4,.8);
+    const zoomIn=R()<.7;
+    return {
+      name: pick(ADJ)+" "+pick(NOUN), seed,
+      zoom: zoomIn ? rnd(1.004,1.03) : rnd(.975,.996),
+      rot: maybe(.7,rnd(-.012,.012)), swirl: maybe(.5,rnd(-.025,.025)),
+      ripAmp: maybe(.45,rnd(.001,.006)), ripFreq: rnd(6,40), ripSpeed: rnd(.5,5),
+      warp: maybe(.6,rnd(.2,1.4)), driftX: rnd(-1,1), driftY: rnd(-1,1),
+      decay: rnd(.935,.982), hueStep: maybe(.6,rnd(-.012,.012)), blur: rnd(0,.7), punch: rnd(0,1),
+      wave, waveAmp: rnd(.07,.22), waveR: rnd(.1,.3), thick: rnd(.003,.011), orbN: Math.round(rnd(3,8)),
+      ink: rnd(.7,1.15), lineSpin: maybe(.6,rnd(-.25,.25)), palSpeed: rnd(.01,.08),
+      pa:[rnd(.35,.6),rnd(.35,.6),rnd(.35,.6)], pb:[rnd(.3,.5),rnd(.3,.5),rnd(.3,.5)],
+      pc: R()<.5 ? [1,1,1].map(x=>x*rnd(.6,1.4)) : [rnd(.5,1.5),rnd(.5,1.5),rnd(.5,1.5)],
+      pd:[R(),R(),R()],
+      sym: pick([1,1,2,3,4,4,5,6,6,8]), mir: R()<.85?1:0
+    };
+  }
+  const lerp=(a,b,t)=>Array.isArray(a)?a.map((v,i)=>v+(b[i]-v)*t):a+(b-a)*t;
+  let from=null, to=null, mix=1, held=false, nextAt=0, onName=()=>{};
+  function next(){
+    const seed=(Math.random()*2**31)|0;
+    const fresh=roll(seed);
+    from = to ? blend() : fresh; to=fresh; mix = from===fresh ? 1 : 0;
+    nextAt = performance.now() + 16000 + Math.random()*14000;
+    onName(to.name);
+  }
+  function blend(){
+    if(mix>=1) return to;
+    const e=mix*mix*(3-2*mix), o={};
+    for(const k in to) o[k] = (typeof to[k]==="number"||Array.isArray(to[k])) && k!=="sym" && k!=="mir" && k!=="seed" ? lerp(from[k],to[k],e) : to[k];
+    o.sym=to.sym; o.mir=to.mir; o._symA=from.sym; o._mirA=from.mir; o._e=e;
+    return o;
+  }
+
+  /* ── audio features ── */
+  let bass=0,mid=0,treb=0,lvl=0,bassLong=.1,beat=0,lastBeat=0,t=0,last=0;
+  function band(f0,f1){
+    const hz=ac.sampleRate/analyser.fftSize; let a=Math.max(1,Math.round(f0/hz)), b=Math.min(freq.length-1,Math.round(f1/hz)), s=0;
+    for(let i=a;i<=b;i++) s+=freq[i]; return s/((b-a+1)*255);
+  }
+
+  function render(W,H,ctx2d,trailsOn){
+    const now=performance.now(), dt=Math.min(.05,(now-(last||now))/1000); last=now;
+    const w=Math.max(2,Math.round(Math.min(W,1280))), h=Math.max(2,Math.round(H*w/W));
+    if(w!==gw||h!==gh) alloc(w,h);
+    if(!to) next();
+
+    const b=band(25,160)*sens, m=band(160,2200)*sens, tr=band(2200,11000)*sens;
+    bass+=(b-bass)*.45; mid+=(m-mid)*.3; treb+=(tr-treb)*.3; lvl=(bass+mid+treb)/3;
+    bassLong+=(b-bassLong)*.015;
+    if(b>bassLong*1.28+.05 && now-lastBeat>260){ beat=1; lastBeat=now; if(!held && now>nextAt) next(); }
+    beat*=.86;
+    if(!held && now>nextAt+7000) next();
+    t+=dt*(.5+lvl*1.8);
+    if(mix<1) mix=Math.min(1,mix+dt/3.5);
+
+    analyser.getFloatTimeDomainData(wave);
+    const sp=bands(AW);
+    for(let i=0;i<AW;i++){ aud[i]=aud[i]*.35+wave[i*2]*sens*.65; aud[AW+i]=aud[AW+i]*.6+sp[i]*.4; }
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,audTex);
+    gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,AW,2,gl.RED,gl.FLOAT,aud);
+
+    const P=blend(), nx=1-cur;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo[nx]); gl.viewport(0,0,w,h);
+    gl.useProgram(fbP.p); const u=fbP.u;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tex[cur]);
+    gl.uniform1i(u.uPrev,0); gl.uniform1i(u.uAudio,1);
+    gl.uniform2f(u.uRes,w,h);
+    gl.uniform1f(u.uT,t); gl.uniform1f(u.uBass,bass); gl.uniform1f(u.uMid,mid); gl.uniform1f(u.uTreb,treb);
+    gl.uniform1f(u.uBeat,beat); gl.uniform1f(u.uLevel,lvl);
+    const f1=(n,v)=>gl.uniform1f(u[n],v);
+    f1("uZoom",P.zoom); f1("uRot",P.rot); f1("uSwirl",P.swirl); f1("uRipAmp",P.ripAmp); f1("uRipFreq",P.ripFreq);
+    f1("uRipSpeed",P.ripSpeed); f1("uWarp",P.warp); f1("uDriftX",P.driftX); f1("uDriftY",P.driftY);
+    f1("uDecay",P.decay*(trailsOn?1:.88)); f1("uHueStep",P.hueStep); f1("uBlur",P.blur); f1("uPunch",P.punch);
+    f1("uWaveAmp",P.waveAmp); f1("uWaveR",P.waveR); f1("uThick",P.thick); f1("uOrbN",P.orbN);
+    f1("uInk",P.ink); f1("uLineSpin",P.lineSpin); f1("uPalSpeed",P.palSpeed);
+    gl.uniform4fv(u.uWave,P.wave); gl.uniform3fv(u.uPa,P.pa); gl.uniform3fv(u.uPb,P.pb); gl.uniform3fv(u.uPc,P.pc); gl.uniform3fv(u.uPd,P.pd);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    cur=nx;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,w,h);
+    gl.useProgram(dsP.p); const d=dsP.u;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tex[cur]);
+    gl.uniform1i(d.uTex,0); gl.uniform2f(d.uRes,w,h);
+    const e=P._e??1;
+    gl.uniform1f(d.uSymA,P._symA??P.sym); gl.uniform1f(d.uMirA,P._mirA??P.mir);
+    gl.uniform1f(d.uSymB,P.sym); gl.uniform1f(d.uMirB,P.mir); gl.uniform1f(d.uMix,e);
+    gl.uniform1f(d.uBeat,beat); gl.uniform1f(d.uT,t);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+
+    ctx2d.drawImage(glc,0,0,W,H);
+  }
+
+  return {
+    render, next,
+    hold(v){ held=v; if(!v) nextAt=performance.now()+12000; },
+    onName(fn){ onName=fn; if(to) fn(to.name); }
+  };
+})();
+function drawDream(){ Dream.render(W,H,ctx,trails); }
+
 /* ───────── meters ───────── */
 let peakL=0, peakR=0, pLt=0, pRt=0;
 function rms(an,buf){ an.getFloatTimeDomainData(buf); let s=0; for(let i=0;i<buf.length;i++) s+=buf[i]*buf[i]; return Math.sqrt(s/buf.length); }
@@ -522,7 +768,8 @@ function frame(now){
   raf=requestAnimationFrame(frame);
   if(!analyser) return;
   analyser.getByteFrequencyData(freq);
-  if(mode==="spectrum") drawSpectrum();
+  if(mode==="dream") drawDream();
+  else if(mode==="spectrum") drawSpectrum();
   else if(mode==="scope") drawScope();
   else if(mode==="radial") drawRadial();
   else if(mode==="gram") drawGram();
@@ -745,7 +992,7 @@ $("modes").addEventListener("click", e => {
   const b = e.target.closest("button"); if(!b) return;
   mode = b.dataset.mode;
   [...$("modes").children].forEach(x=>x.setAttribute("aria-pressed", x===b?"true":"false"));
-  modeName.textContent = b.textContent;
+  modeName.textContent = b.textContent; dreamUI();
   drops=[]; peaks.fill(0);
   if(gctx){ gctx.fillStyle="#0a0c0f"; gctx.fillRect(0,0,W,H); }
   paintBg();
@@ -781,6 +1028,23 @@ $("smoothIn").oninput = e => { const v=e.target.value/100; $("smoothVal").textCo
 $("glowSw").onclick = e => { trails=!trails; e.currentTarget.setAttribute("aria-pressed",trails); };
 $("loopSw").onclick = e => { loop=!loop; e.currentTarget.setAttribute("aria-pressed",loop); if(mediaEl) mediaEl.loop=loop; };
 
+/* dream controls */
+function dreamUI(){
+  const on = mode==="dream";
+  $("nextBtn").hidden = $("holdBtn").hidden = !on;
+  $("presetName").hidden = !on;
+}
+if(Dream){
+  Dream.onName(n => { $("presetName").textContent = n; });
+  $("nextBtn").onclick = () => Dream.next();
+  $("holdBtn").onclick = e => { const v=e.currentTarget.getAttribute("aria-pressed")!=="true"; e.currentTarget.setAttribute("aria-pressed",v); Dream.hold(v); };
+  cv.addEventListener("click", () => { if(mode==="dream" && !well.classList.contains("empty")) Dream.next(); });
+}else{
+  document.querySelector('[data-mode="dream"]').remove();
+  mode="spectrum"; modeName.textContent="Spectrum"; $("modes").firstElementChild.setAttribute("aria-pressed","true");
+}
+dreamUI();
+
 /* drag and drop */
 ["dragenter","dragover"].forEach(t=>document.addEventListener(t,e=>{e.preventDefault();document.body.classList.add("dragging");}));
 ["dragleave","drop"].forEach(t=>document.addEventListener(t,e=>{ if(t==="drop")e.preventDefault(); if(e.relatedTarget===null||t==="drop") document.body.classList.remove("dragging"); }));
@@ -792,6 +1056,8 @@ document.addEventListener("keydown", e => {
   if(e.code==="Space"){ e.preventDefault(); playBtn.click(); }
   else if(e.key==="ArrowRight" && mediaEl) mediaEl.currentTime=Math.min(mediaEl.duration, mediaEl.currentTime+5);
   else if(e.key==="ArrowLeft" && mediaEl) mediaEl.currentTime=Math.max(0, mediaEl.currentTime-5);
+  else if(e.key.toLowerCase()==="n" && Dream && mode==="dream") Dream.next();
+  else if(e.key.toLowerCase()==="h" && Dream && mode==="dream") $("holdBtn").click();
   else if(e.key.toLowerCase()==="m"){ const b=[...$("modes").children]; const i=b.findIndex(x=>x.getAttribute("aria-pressed")==="true"); b[(i+1)%b.length].click(); }
 });
 
