@@ -1,21 +1,26 @@
-КАК ОПУБЛИКОВАТЬ САЙТ «ФАЗЕНДА» НА CLOUDFLARE
+ПУБЛИКАЦИЯ САЙТА «ФАЗЕНДА» НА HOSTER.BY
 
-Готовый сайт — папка fazenda/site (или архив fazenda-site.zip, это то же самое).
-554 файла, ~108 МБ — укладывается в лимиты Cloudflare Pages (до 20 000 файлов, до 25 МБ на файл).
+Архив для загрузки: fazenda-hosting.zip (≈110 МБ, тариф «Лайт» 3 ГБ — с запасом).
+Внутри уже есть скрытый файл .htaccess с настройками сервера — НЕ удалять его.
 
-Вариант 1 — вручную (проще всего):
-  1. dash.cloudflare.com → Workers & Pages → Create → вкладка Pages → Upload assets.
-  2. Имя проекта, например fazenda-brest → Create project.
-  3. Перетащить ПАПКУ site (распакованный архив) → Deploy site.
-  4. Сайт откроется по адресу вида fazenda-brest.pages.dev.
+1. Купить домен fazendabrest.by и тариф «Лайт», привязать домен к хостингу
+   (в панели hoster.by: Хостинг → Сайты/Домены → добавить fazendabrest.by).
+2. Включить бесплатный SSL Let's Encrypt для fazendabrest.by и www.fazendabrest.by.
+   ВАЖНО: сначала SSL, потом сайт — .htaccess сам переводит всех на https.
+3. Открыть Файловый менеджер, папку сайта (обычно public_html или www/fazendabrest.by),
+   удалить оттуда стандартную заглушку index.html/index.php, если она есть.
+4. Загрузить fazenda-hosting.zip в эту папку и распаковать ПРЯМО В НЕЁ
+   (чтобы index.html лежал в корне, а не в подпапке).
+   Включить в менеджере показ скрытых файлов и убедиться, что .htaccess на месте.
+5. Открыть https://fazendabrest.by — проверить главную, меню, галерею, телефон.
+6. Написать в поддержку hoster.by: «Прошу подать заявку на регистрацию сайта
+   fazendabrest.by в БелГИЭ» (обязательно для сайтов на белорусском хостинге).
 
-Вариант 2 — автоматически из GitHub (обновляется сам при каждом изменении):
-  Create → Pages → Connect to Git → репозиторий audiovisor, ветка с сайтом,
-  Framework preset: None, Build command: пусто, Build output directory: fazenda/site.
+Если что-то не открывается:
+ - «Слишком много переадресаций» → SSL ещё не включился; подождать 15–30 минут.
+ - Ошибка 500 → в поддержку: «нужны модули mod_rewrite, mod_headers, mod_expires».
+   Временно можно переименовать .htaccess в htaccess.off — сайт заработает без настроек.
+ - Фото не грузятся → проверить, что папки photos и assets лежат рядом с index.html.
 
-Свой домен (.by): в проекте Pages → Custom domains → Set up a custom domain,
-затем у регистратора домена поставить DNS-записи, которые покажет Cloudflare.
-
-Новые фото: положить в fazenda/photo-originals/ с префиксом категории
-(svadba-, lokaciya-, dekor-, eda-, torty-; main- — только для главной),
-затем:  python3 fazenda/tools/optimize_photos.py  и заново загрузить папку site.
+Обновление сайта: заменить изменённые файлы теми же путями. Фото — через
+python3 fazenda/tools/optimize_photos.py, затем загрузить папку photos/web и photos/manifest.js.
