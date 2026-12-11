@@ -663,6 +663,19 @@ window.PHOTOS = [
   "lqip": "data:image/webp;base64,UklGRrAAAABXRUJQVlA4IKQAAABwBQCdASoSABgAPu1kq1AppSOisBgIATAdiWwAnTKDKtV/s/+AYKQ4M+57cDQlYJzr3ixIAN1qZZgvJEvHiI8BjgVRglBpZ2BlBORWrn5HIyLNSOt+O3FQLPv52u+q83UMlm0JxypQZMpRjzsPZtU1V2XzMjFzfOpNq75gaMYfjO0eq0uhKD/klX2ccaSnWe7vCnfDsBOcyjUW50jazCzdwYAAAA=="
  },
  {
+  "name": "main-derevnya-draniki",
+  "cat": "main",
+  "w": 1600,
+  "h": 1116,
+  "widths": [
+   480,
+   960,
+   1600,
+   1600
+  ],
+  "lqip": "data:image/webp;base64,UklGRsIAAABXRUJQVlA4ILYAAACQBQCdASoYABEAPu1srFEppaQiqAqpMB2JZACdM2iCmBLryxfErnf3iKqDZ63BLHzfrUVBgAD+fSLv95ZsJMwIhu1mx/fXahaSPXQJjLgVJaH+CYo2tQPRPYUugZD/93V+34yIY77Nh/2zQYeHQrjrdibXGDEe9SLC2lyIvvPuuVznIweXxd6T+nE6NNq2CQM4DRIoF3Dz/7X5/XO7GmEOQ4HRFXSJufiyMrLBwQKh2RDkrEgAAA=="
+ },
+ {
   "name": "main-dom-srub",
   "cat": "main",
   "w": 960,

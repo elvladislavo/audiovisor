@@ -239,6 +239,21 @@ picture img{opacity:0;transition:opacity 1.2s var(--ease)}picture.is-loaded img{
 @media (hover:none),(pointer:coarse){.cursor,.preview{display:none}}
 
 
+
+/* деревенский отдых */
+.village{padding:clamp(100px,12vw,180px) 0 0}
+.village .grid{display:grid;grid-template-columns:1fr 1fr;gap:clamp(40px,6vw,110px);align-items:center}
+.village h2{font:300 clamp(44px,5.4vw,88px)/.95 Cormorant;margin:14px 0 30px}
+.village h2 em{font-style:italic;color:var(--clay)}
+.village .lead{font:300 clamp(22px,2vw,30px)/1.35 Cormorant;margin:0 0 40px;max-width:22em}
+.vlist{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink)}
+.vlist li{padding:22px 0;border-bottom:1px solid var(--line)}
+.vlist b{display:block;font:400 26px/1.1 Cormorant;margin-bottom:6px}
+.vlist span{color:#4a443b}
+.vphoto{margin:0;position:relative;aspect-ratio:4/5;border-radius:4px}
+.vphoto figcaption{position:absolute;left:0;right:0;bottom:0;padding:30px 16px 12px;font-size:11px;letter-spacing:.04em;color:#efe8dc;background:linear-gradient(transparent,rgba(0,0,0,.55))}
+.vphoto figcaption a{text-decoration:underline;text-underline-offset:2px}
+@media (max-width:1000px){.village .grid{grid-template-columns:1fr}.vphoto{aspect-ratio:4/3}}
 /* меню */
 .burger{display:none;width:44px;height:44px;margin-left:10px;border:1px solid currentColor;border-radius:50%;background:none;color:inherit;cursor:pointer;position:relative}
 .burger i{position:absolute;left:13px;right:13px;height:1px;background:currentColor;transition:transform .5s var(--ease),top .5s var(--ease)}
@@ -293,8 +308,9 @@ picture img{opacity:0;transition:opacity 1.2s var(--ease)}picture.is-loaded img{
     <a href="#venues"><small>02</small>Площадки</a>
     <a href="#services"><small>03</small>Услуги</a>
     <a href="#banya"><small>04</small>Банный дом</a>
-    <a href="#gallery"><small>05</small>Фотографии</a>
-    <a href="#contact"><small>06</small>Контакты</a>
+    <a href="#village"><small>05</small>Сельский отдых</a>
+    <a href="#gallery"><small>06</small>Фотографии</a>
+    <a href="#contact"><small>07</small>Контакты</a>
   </nav>
   <div class="mfoot"><a href="tel:+375292172921">+375 (29) 217-29-21</a><a href="https://t.me/Keitering_Fazenda_Brest" target="_blank" rel="noopener">Telegram</a><a href="https://instagram.com/fazenda.brest" target="_blank" rel="noopener">Instagram</a></div>
 </div>
@@ -331,7 +347,7 @@ picture img{opacity:0;transition:opacity 1.2s var(--ease)}picture.is-loaded img{
   <div class="fig" data-reveal><b><span data-count="5">5</span><small>км</small></b><span>от Бреста, ходят городские маршрутки</span></div>
   <div class="fig" data-reveal="100"><b>30–<span data-count="200">200</span></b><span>гостей в свадебном зале</span></div>
   <div class="fig" data-reveal="200"><b><span data-count="400">400</span></b><span>гостей на площадке в саду</span></div>
-  <div class="fig" data-reveal="300"><b><span data-count="16">16</span></b><span>гостей в двух домах под сдачу</span></div>
+  <div class="fig" data-reveal="300"><b><span data-count="16">16</span></b><span>гостей в двух домах для проживания</span></div>
 </div></section>
 
 <section class="venues" id="venues">
@@ -361,7 +377,7 @@ picture img{opacity:0;transition:opacity 1.2s var(--ease)}picture.is-loaded img{
   <div class="list">
     <div class="item" data-preview="main-para-arka"><div class="mthumb" data-photo="main-para-arka" data-sizes="100vw"></div><span class="n">01</span><h3>Мероприятия под ключ</h3><p>Свадьбы, юбилеи, дни рождения и корпоративы, с полным обслуживанием от встречи гостей до торта.</p><span class="arr">→</span></div>
     <div class="item" data-preview="main-ozero"><div class="mthumb" data-photo="main-ozero" data-sizes="100vw"></div><span class="n">02</span><h3>Банный дом</h3><p>Баня на дровах и отличный пар. Купание в собственном озере, зимой ныряние в прорубь.</p><span class="arr">→</span></div>
-    <div class="item" data-preview="main-dom-srub"><div class="mthumb" data-photo="main-dom-srub" data-sizes="100vw"></div><span class="n">03</span><h3>Проживание</h3><p>Два дома из сруба норвежской рубки под сдачу, вместе до 16 гостей. Для отдыхающих готовим завтраки.</p><span class="arr">→</span></div>
+    <div class="item" data-preview="main-dom-srub"><div class="mthumb" data-photo="main-dom-srub" data-sizes="100vw"></div><span class="n">03</span><h3>Проживание</h3><p>Два дома из сруба норвежской рубки для проживания гостей, вместе до 16 человек. Для отдыхающих готовим завтраки.</p><span class="arr">→</span></div>
     <div class="item" data-preview="main-eda-doski"><div class="mthumb" data-photo="main-eda-doski" data-sizes="100vw"></div><span class="n">04</span><h3>Домашняя кухня</h3><p>Готовим по собственным, разработанным нами рецептам. Многие блюда — в тандыре на фруктовых дровах.</p><span class="arr">→</span></div>
     <div class="item" data-preview="main-zal-vecher"><div class="mthumb" data-photo="main-zal-vecher" data-sizes="100vw"></div><span class="n">05</span><h3>Свой декоратор</h3><p>Сделаем любую картинку под ваш запрос, от welcome-зоны до сервировки стола.</p><span class="arr">→</span></div>
     <div class="item" data-preview="main-tort-figi"><div class="mthumb" data-photo="main-tort-figi" data-sizes="100vw"></div><span class="n">06</span><h3>Свой кондитер</h3><p>Торт приготовим здесь же: без доставки, аренды подставки и забот о том, кто вынесет и разрежет его.</p><span class="arr">→</span></div>
@@ -390,6 +406,23 @@ picture img{opacity:0;transition:opacity 1.2s var(--ease)}picture.is-loaded img{
     </div>
     <div class="small wipe" data-reveal><div style="height:100%" data-photo="main-banya-fonari" data-sizes="(max-width:1000px) 100vw, 45vw" aria-label="Кованые фонари у озера"></div></div>
   </div>
+</div></section>
+
+<section class="village" id="village"><div class="wrap grid">
+  <div class="vtext">
+    <div class="label" style="color:var(--muted)">Сельский отдых</div>
+    <h2 data-reveal>Отдохнуть <em>по&#8209;деревенски</em></h2>
+    <p class="lead" data-reveal="100">На усадьбе можно просто отдохнуть: окунуться в атмосферу деревни, погулять по саду и отведать национальные блюда из печи.</p>
+    <ul class="vlist">
+      <li data-reveal><b>Блюда из печи</b><span>Белорусская кухня по нашим рецептам: драники, блюда в горшочках и другие национальные угощения.</span></li>
+      <li data-reveal="100"><b>Деревенский уклад</b><span>Яблоневый и грушевый сад, тишина, баня на дровах и своё озеро.</span></li>
+      <li data-reveal="200"><b>Домашние животные</b><span>На усадьбе есть животные — гостям, особенно детям, будет интересно с ними познакомиться.</span></li>
+    </ul>
+  </div>
+  <figure class="vphoto wipe" data-reveal>
+    <div style="height:100%" data-photo="main-derevnya-draniki" data-sizes="(max-width:1000px) 100vw, 50vw" aria-label="Драники с мясом в чугунной сковороде"></div>
+    <figcaption>Фото для иллюстрации · <a href="https://commons.wikimedia.org/wiki/File:2024.12.17_Belarusian_Cuisine_Draniki.jpg" target="_blank" rel="noopener">Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ru" target="_blank" rel="noopener">CC BY-SA 4.0</a></figcaption>
+  </figure>
 </div></section>
 
 <section class="seasons"><div class="wrap">
@@ -421,7 +454,7 @@ picture img{opacity:0;transition:opacity 1.2s var(--ease)}picture.is-loaded img{
   </div>
   <div class="giant" aria-hidden="true">Фазен<em>да</em></div>
   <div class="fine"><span>© Фазенда · усадьба для свадеб, мероприятий и отдыха</span><a href="https://www.tiktok.com/@_kutman4" target="_blank" rel="noopener">TikTok · @_kutman4</a></div>
-  <p class="disclaimer">Информация на сайте носит ознакомительный характер и не является публичной офертой. Состав услуг, вместимость, наличие свободных дат и стоимость уточняйте по телефону или в мессенджерах. Фотографии сделаны на прошедших мероприятиях; оформление и меню согласовываются индивидуально.</p>
+  <p class="disclaimer">Информация на сайте носит ознакомительный характер и не является публичной офертой. Состав услуг, вместимость, наличие свободных дат и стоимость уточняйте по телефону или в мессенджерах. Фотографии сделаны на прошедших мероприятиях, кроме отмеченных как иллюстрация; оформление и меню согласовываются индивидуально.</p>
   <div class="credit"><a href="https://elvladislavo.com" target="_blank" rel="noopener">made by elvladislavo</a></div>
 </div></footer>
 </main>
