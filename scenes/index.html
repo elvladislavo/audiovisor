@@ -41,6 +41,12 @@ body.idle{cursor:none}
 .mark span{color:var(--amber)}
 .mark em{font-style:normal;font-weight:300;color:var(--dim);margin-left:6px}
 .mark a{color:inherit;text-decoration:none;pointer-events:auto}
+.readout{display:flex;align-items:center;gap:14px}
+.tempo{font-size:13px;color:var(--dim);display:flex;align-items:center;gap:8px;min-width:76px;justify-content:flex-end}
+.tempo b{font-weight:500;color:var(--ivory)}
+.beats{display:flex;gap:3px}
+.beats i{width:5px;height:5px;border-radius:50%;background:var(--ivory);opacity:.18}
+.beats i.on{opacity:1;background:var(--amber)}
 .meters{display:flex;align-items:flex-end;gap:3px;height:22px}
 .meters i{display:block;width:5px;height:100%;background:var(--ivory);opacity:.75;transform-origin:bottom;transform:scaleY(.04)}
 .meters b{display:block;width:9px;height:9px;border-radius:50%;background:var(--signal);margin-left:8px;align-self:center;opacity:.15}
@@ -70,6 +76,8 @@ body.idle{cursor:none}
 .btn.primary{background:var(--amber);border-color:var(--amber);color:#1a1205}
 .btn.primary:hover{background:#f0b25a}
 .btn[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}
+.btn.rec[aria-pressed="true"]{border-color:var(--signal);color:#fff;background:var(--signal)}
+.btn.small{height:32px;padding:0 11px;font-size:14px}
 
 /* deck */
 .deck{
@@ -85,7 +93,7 @@ body.idle{cursor:none}
 .play:disabled{opacity:.35;cursor:default}
 .src{min-width:0;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:13.5px}
 .chip{
-  height:32px;padding:0 11px;border-radius:3px;border:1px solid transparent;color:var(--dim);
+  height:32px;padding:0 10px;border-radius:3px;border:1px solid transparent;color:var(--dim);
   display:inline-flex;align-items:center;gap:6px;transition:color .15s,border-color .15s,background .15s;
 }
 .chip kbd{font:inherit;font-size:11px;opacity:.6}
@@ -105,15 +113,17 @@ body.idle{cursor:none}
 .toast{
   position:absolute;left:50%;top:calc(56px + env(safe-area-inset-top));transform:translateX(-50%);
   padding:7px 12px;border-radius:3px;background:var(--glass);border:1px solid var(--rule);font-size:13.5px;
-  opacity:0;transition:opacity .25s;pointer-events:none;
+  opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;
 }
 .toast.on{opacity:1}
+body.idle .toast.on{opacity:.85}
 
 @media (max-width:760px){
-  .deck{gap:8px 14px;padding:10px}
+  .deck{gap:8px 14px;padding:10px;max-height:60vh;overflow:auto}
   .knob{width:calc(50% - 10px)}
   .chip kbd{display:none}
   .src{max-width:14ch}
+  .meters{display:none}
 }
 @media (prefers-reduced-motion:reduce){ .hud{transition:none} }
 </style>
@@ -124,7 +134,10 @@ body.idle{cursor:none}
 <div class="hud" id="hud">
   <header class="top">
     <p class="mark"><a href="../">audio<span>visor</span></a><em>scenes</em></p>
-    <div class="meters" id="meters" aria-hidden="true"></div>
+    <div class="readout">
+      <div class="tempo" aria-live="off"><span class="beats" id="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="bpm">— bpm</span></div>
+      <div class="meters" id="meters" aria-hidden="true"></div>
+    </div>
   </header>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -146,15 +159,20 @@ body.idle{cursor:none}
       <span class="src" id="srcName">No source</span>
     </div>
     <div class="group">
-      <button class="btn" id="demoBtn" aria-pressed="false">Demo</button>
-      <button class="btn" id="fileBtn">File</button>
-      <button class="btn" id="micBtn" aria-pressed="false">Mic</button>
+      <button class="btn small" id="demoBtn" aria-pressed="false">Demo</button>
+      <button class="btn small" id="fileBtn">File</button>
+      <button class="btn small" id="micBtn" aria-pressed="false">Mic</button>
     </div>
     <div class="group" role="radiogroup" aria-label="Scene" id="scenes"><span class="label">Scene</span></div>
     <div class="group" role="radiogroup" aria-label="Palette" id="pals"></div>
     <div class="group" id="knobs"></div>
+    <div class="group" role="radiogroup" aria-label="Mirror" id="mirror"><span class="label">Mirror</span></div>
     <span class="spacer"></span>
-    <button class="icon" id="fsBtn" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <div class="group">
+      <button class="btn small" id="autoBtn" aria-pressed="false" title="Change scenes on phrases and drops (A)">Autopilot</button>
+      <button class="btn small rec" id="recBtn" aria-pressed="false" title="Record a video with sound (R)">Rec</button>
+      <button class="icon" id="fsBtn" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
   </footer>
 </div>
 
@@ -165,17 +183,20 @@ body.idle{cursor:none}
 "use strict";
 /* ==========================================================================
    Audiovisor Scenes
-   Pipeline:  audio source -> AnalyserNode -> 8 octave bands + 32 log bins
-              -> self-normalising envelopes + onset detectors (signals)
-              -> scene.update(signals) -> scene fragment shader
-              -> feedback (trails) -> bloom -> grade -> screen
+   Listening:  source -> tap -> AnalyserNode -> 8 octave bands + 32 log bins
+               -> self-normalising envelopes, onset detectors
+               -> tempo tracker (BPM + beat clock) and drop detector
+   Drawing:    scene A (+ scene B while crossfading) -> dissolve mix
+               -> mirror + feedback trails -> two-level bloom
+               -> lens, chromatic aberration, filmic curve, grain -> screen
    ========================================================================== */
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const smooth = (t) => t * t * (3 - 2 * t);
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /* ------------------------------------------------------------------ audio */
-let ac = null, analyser = null, bus = null, monitorGain = null;
+let ac = null, analyser = null, bus = null, tap = null, monitorGain = null, recDest = null;
 let mediaNode = null, micStream = null, micNode = null, demo = null;
 let source = "none"; // none | demo | file | mic
 const media = $("media");
@@ -192,11 +213,14 @@ function ensureAudio() {
     ac = new AC();
     analyser = ac.createAnalyser();
     analyser.fftSize = FFT_N;
-    analyser.smoothingTimeConstant = 0; // envelopes below do the smoothing
-    bus = ac.createGain();             // what you hear AND what we analyse
+    analyser.smoothingTimeConstant = 0; // the envelopes below do the smoothing
+    // bus: what you hear.  tap: what we analyse and record (bus + mic).
+    bus = ac.createGain();
+    tap = ac.createGain();
     monitorGain = ac.createGain();
-    bus.connect(analyser);
+    bus.connect(tap);
     bus.connect(monitorGain).connect(ac.destination);
+    tap.connect(analyser);
     fdb = new Float32Array(FFT_N / 2);
     tdom = new Float32Array(FFT_N);
     const binHz = ac.sampleRate / FFT_N, top = FFT_N / 2 - 1;
@@ -223,9 +247,10 @@ function stopAll() {
   if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
   if (micNode) { micNode.disconnect(); micNode = null; }
   source = "none";
+  resetTempo();
 }
 
-/* --- demo loop: a small synthesized groove so the page works with no input */
+/* --- demo loop: a synthesized 8-bar groove with a breakdown and a drop */
 let noiseBuf = null;
 function startDemo() {
   ensureAudio();
@@ -252,16 +277,20 @@ function scheduleDemo() {
   if (!demo) return;
   while (demo.next < ac.currentTime + 0.12) {
     const i = demo.i, t = demo.next;
-    const s16 = i % 16, bar = Math.floor(i / 16) % 8, chord = Math.floor(i / 16) % 4;
-    const breakBar = bar === 7;
-    if (s16 % 4 === 0 && !(breakBar && s16 >= 8)) kick(t);
-    if (s16 === 4 || s16 === 12) clap(t, breakBar ? 0.5 : 1);
-    if (s16 % 2 === 0) hat(t, s16 % 4 === 2 ? 0.22 : 0.06, s16 % 4 === 2 ? 0.11 : 0.04);
-    if (s16 % 4 === 2 && !breakBar) bass(t, BASS_ROOTS[chord] * (s16 === 10 ? 2 : 1));
-    if (s16 === 0) pad(t, CHORDS[chord], demo.step * 16);
-    if (breakBar && s16 >= 8 && s16 % 2 === 0) clap(t, 0.35 + s16 * 0.03);
+    const s16 = i % 16, bar = Math.floor(i / 16) % 16, chord = Math.floor(i / 16) % 4;
+    // bars 0-9 groove, 10-11 breakdown (pads + riser), 12-15 drop
+    const breakdown = bar === 10 || bar === 11;
+    const drop = bar >= 12;
+    if (!breakdown && s16 % 4 === 0) kick(t);
+    if (!breakdown && (s16 === 4 || s16 === 12)) clap(t, 1);
+    if (!breakdown && s16 % 2 === 0) hat(t, s16 % 4 === 2 ? 0.22 : 0.06, s16 % 4 === 2 ? 0.11 : 0.04);
+    if (drop && s16 % 2 === 1) hat(t, 0.08, 0.03);
+    if (!breakdown && s16 % 4 === 2) bass(t, BASS_ROOTS[chord] * (s16 === 10 ? 2 : 1));
+    if (drop && s16 % 4 === 3) bass(t, BASS_ROOTS[chord] * 2);
+    if (s16 === 0) pad(t, CHORDS[chord], demo.step * 16, breakdown ? 0.11 : 0.06);
+    if (bar === 11 && s16 % (s16 < 8 ? 2 : 1) === 0) clap(t, 0.2 + s16 * 0.04);
     demo.next += demo.step;
-    demo.i = (i + 1) % 128;
+    demo.i = (i + 1) % 256;
   }
 }
 function env(g, t, peak, a, d) {
@@ -297,11 +326,11 @@ function bass(t, hz) {
   const g = ac.createGain(); env(g, t, 0.32, 0.004, 0.2);
   o.connect(f).connect(g).connect(demo.comp); o.start(t); o.stop(t + 0.26);
 }
-function pad(t, notes, dur) {
+function pad(t, notes, dur, level) {
   const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1100;
   const g = ac.createGain();
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(0.06, t + dur * 0.35);
+  g.gain.linearRampToValueAtTime(level, t + dur * 0.35);
   g.gain.linearRampToValueAtTime(0.0001, t + dur * 1.02);
   f.connect(g).connect(demo.comp);
   notes.forEach((hz) => [-6, 6].forEach((c) => {
@@ -318,12 +347,12 @@ function startFile(file) {
   if (!mediaNode) { mediaNode = ac.createMediaElementSource(media); mediaNode.connect(bus); }
   if (media.dataset.url) URL.revokeObjectURL(media.dataset.url);
   media.dataset.url = URL.createObjectURL(file);
+  media.dataset.name = file.name;
   media.src = media.dataset.url;
   media.loop = true;
-  media.play().then(() => { source = "file"; uiSource(file.name); })
-    .catch(() => toast("That file would not play in this browser."));
   source = "file";
-  uiSource(file.name);
+  media.play().catch(() => toast("That file would not play in this browser."));
+  uiSource();
 }
 async function startMic() {
   ensureAudio();
@@ -335,9 +364,9 @@ async function startMic() {
     uiSource(); return;
   }
   micNode = ac.createMediaStreamSource(micStream);
-  micNode.connect(analyser); // analyse only, never to the speakers (no feedback)
+  micNode.connect(tap); // analysed and recorded, never sent to the speakers
   source = "mic";
-  uiSource("Microphone");
+  uiSource();
 }
 
 /* ---------------------------------------------------------------- signals */
@@ -361,9 +390,84 @@ const specRaw = new Float32Array(SPEC), specOut = new Float32Array(SPEC);
 const specEnv = Array.from({ length: SPEC }, () => new Env(0.01, 0.18));
 const waveOut = new Float32Array(WAVE);
 let specPeak = 0.01, loudPeak = 0.01;
-const kickEnv = new Env(0.002, 0.16), loudEnv = new Env(0.05, 0.6);
+const kickEnv = new Env(0.002, 0.16), loudEnv = new Env(0.05, 0.6), energySlow = new Env(0.4, 0.9);
 const onLow = new Onset(0.075, 0.13), onMid = new Onset(0.06, 0.1), onHigh = new Onset(0.05, 0.07);
-const S = { kick: 0, sub: 0, mids: 0, highs: 0, air: 0, energy: 0, loud: 0, onKick: 0, onMid: 0, onHigh: 0, centroid: 0.3, bands: norm, spec: specOut, wave: waveOut };
+const S = {
+  kick: 0, sub: 0, mids: 0, highs: 0, air: 0, energy: 0, loud: 0, onKick: 0, onMid: 0, onHigh: 0, centroid: 0.3,
+  bpm: 0, beat: 0, beatN: 0, onBeat: 0, onBar: 0, onPhrase: 0, drop: 0, calm: 0,
+  bands: norm, spec: specOut, wave: waveOut,
+};
+
+/* --- tempo: BPM from inter-onset intervals, then a beat clock that locks to the kicks */
+const tempo = { onsets: [], bpm: 0, cand: 0, candN: 0, phase: 0, lastOnset: -99, calmFor: 0 };
+function resetTempo() { tempo.onsets.length = 0; tempo.bpm = 0; tempo.cand = 0; tempo.candN = 0; tempo.phase = 0; tempo.lastOnset = -99; }
+function estimateTempo() {
+  const t = tempo.onsets, lo = 78, hi = 172, bins = new Float32Array(hi - lo + 1);
+  for (let i = 0; i < t.length; i++) for (let j = i + 1; j < t.length; j++) {
+    const iv = t[j] - t[i];
+    if (iv > 2.6) break;
+    for (let n = 1; n <= 4; n++) {
+      const bpm = 60 / (iv / n);
+      if (bpm < lo || bpm > hi) continue;
+      const prior = Math.exp(-Math.pow((bpm - 124) / 48, 2)); // gently prefer dance tempos
+      const w = prior / n;
+      const c = bpm - lo, k = Math.round(c);
+      for (let d = -2; d <= 2; d++) if (k + d >= 0 && k + d < bins.length) bins[k + d] += w * Math.exp(-Math.pow(c - (k + d), 2) / 1.2);
+    }
+  }
+  let best = 0, bi = -1, sum = 0;
+  for (let k = 0; k < bins.length; k++) { sum += bins[k]; if (bins[k] > best) { best = bins[k]; bi = k; } }
+  if (bi < 0 || best / sum < 0.12) return;
+  // weighted centre of the peak for sub-bpm accuracy
+  let ws = 0, wv = 0;
+  for (let d = -2; d <= 2; d++) { const k = bi + d; if (k >= 0 && k < bins.length) { ws += bins[k]; wv += bins[k] * (k + lo); } }
+  let est = wv / ws;
+  // Refine: give each onset its beat number at this tempo, then fit time = t0 + n * period.
+  // Averaging over every onset in the window removes most of the per-frame timing jitter.
+  const per = 60 / est, t0 = t[0];
+  let sn = 0, st = 0, snn = 0, snt = 0, cnt = 0;
+  for (const ti of t) {
+    const n = Math.round((ti - t0) / per);
+    if (Math.abs((ti - t0) / per - n) > 0.25) continue; // off-beat hit
+    sn += n; st += ti; snn += n * n; snt += n * ti; cnt++;
+  }
+  const den = cnt * snn - sn * sn;
+  if (cnt >= 4 && den > 0) {
+    const fit = 60 / ((cnt * snt - sn * st) / den);
+    if (Math.abs(fit - est) < 4) est = fit;
+  }
+  if (!tempo.bpm) { tempo.bpm = est; tempo.phase = Math.round(tempo.phase); return; }
+  if (Math.abs(est - tempo.bpm) < 3) tempo.bpm += (est - tempo.bpm) * 0.25;
+  else if (Math.abs(est - tempo.cand) < 3) { if (++tempo.candN >= 3) { tempo.bpm = est; tempo.candN = 0; } }
+  else { tempo.cand = est; tempo.candN = 1; }
+}
+function stepTempo(dt, now) {
+  S.onBeat = S.onBar = S.onPhrase = 0;
+  if (S.onKick) {
+    tempo.onsets.push(now);
+    while (tempo.onsets.length && now - tempo.onsets[0] > 9) tempo.onsets.shift();
+    if (tempo.onsets.length >= 4) estimateTempo();
+    tempo.lastOnset = now;
+  }
+  if (now - tempo.lastOnset > 10) tempo.bpm = 0; // nothing to follow any more
+  if (!tempo.bpm) { S.bpm = 0; S.beat = 0; return; }
+  const prev = tempo.phase;
+  tempo.phase += dt * tempo.bpm / 60;
+  // phase-locked loop: each kick pulls the clock toward the nearest beat
+  if (S.onKick) {
+    const err = tempo.phase - Math.round(tempo.phase);
+    if (Math.abs(err) < 0.3) tempo.phase -= err * 0.4;
+  }
+  if (Math.floor(tempo.phase) > Math.floor(prev)) {
+    S.onBeat = 1;
+    const n = Math.floor(tempo.phase);
+    if (n % 4 === 0) S.onBar = 1;
+    if (n % 32 === 0) S.onPhrase = 1;
+  }
+  S.bpm = tempo.bpm;
+  S.beat = tempo.phase - Math.floor(tempo.phase);
+  S.beatN = Math.floor(tempo.phase);
+}
 
 function analyse(dt, now) {
   const live = ac && source !== "none" && !(source === "file" && media.paused);
@@ -421,6 +525,15 @@ function analyse(dt, now) {
   S.highs = (norm[5] + norm[6]) / 2;
   S.air = norm[7];
   S.energy = ((norm[0] * 1.4 + norm[1] * 1.2 + norm[3] + norm[5] + norm[7] * 0.6) / 5.2) * (0.35 + 0.65 * S.loud);
+
+  stepTempo(dt, now);
+
+  // Drop: the low end has been away for a while (a breakdown), then a kick lands hard.
+  const lowSlow = energySlow.step(S.kick + S.sub * 0.5, dt);
+  tempo.calmFor = lowSlow < 0.22 && live ? tempo.calmFor + dt : Math.max(0, tempo.calmFor - dt * 0.25);
+  S.calm = clamp(tempo.calmFor / 3, 0, 1);
+  S.drop = 0;
+  if (S.onKick && tempo.calmFor > 1.6) { S.drop = 1; tempo.calmFor = 0; }
   return S;
 }
 
@@ -436,7 +549,7 @@ void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0;
 const HEAD = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
-uniform vec2 uRes; uniform float uTime, uPhase, uShock;
+uniform vec2 uRes; uniform float uTime, uPhase, uShock, uBeat;
 uniform float uKick, uSub, uMids, uHighs, uAir, uEnergy;
 uniform vec4 uP, uQ;
 uniform float uSpec[${SPEC}]; uniform float uWave[${WAVE}];
@@ -455,14 +568,16 @@ float gnoise(vec3 p){
 }
 float fbm(vec3 p){ float v = 0., a = .5; for (int i = 0; i < 4; i++){ v += a * gnoise(p); p = p * 2.02 + vec3(3.1, 7.7, 1.3); a *= .5; } return v; }
 vec2 sUv(){ return (gl_FragCoord.xy - .5 * uRes) / uRes.y; }
+float spec(float x){ x = clamp(x, 0., 1.) * ${SPEC - 1}.; int i = int(x); return mix(uSpec[i], uSpec[min(i + 1, ${SPEC - 1})], fract(x)); }
 `;
 
 /* ----------------------------------------------------------------- scenes
    A scene: fragment shader body + update(signals, dt) returning its state.
-   trails = how much the Trails knob may smear it, bloom = glow weight. */
+   trails = how far the Trails knob may smear it, bloom = glow weight,
+   scale = internal resolution (raymarched scenes draw smaller and upscale). */
 const SCENES = [
   {
-    name: "Smoke", trails: 0.75, bloom: 0.9,
+    name: "Smoke", trails: 0.75, bloom: 0.9, scale: 1,
     frag: `void main(){
       vec2 uv = sUv();
       float t = uPhase;
@@ -472,8 +587,8 @@ const SCENES = [
       float r = fbm(P + vec3(q * warp, q * .8, .31));
       float v = fbm(P + vec3(r * 1.8, r * 1.1, .17 + t * .4));
       vec3 c = mix(uC0, uC1, smoothstep(-.7, .35, q));
-      c = mix(c, uC2, smoothstep(-.3, .6, r) * (.6 + .4 * uEnergy));
-      c = mix(c, uC3, smoothstep(.05, .75, v) * (.3 + .6 * uHighs));
+      c = mix(c, uC2, smoothstep(-.1, .7, r) * (.45 + .4 * uEnergy));
+      c = mix(c, uC3, smoothstep(.25, .85, v) * (.3 + .6 * uHighs));
       c += uC4 * (uKick * .6 + uEnergy * .12) * smoothstep(.45, .95, v);
       c *= 1. - .4 * smoothstep(.45, 1.25, length(uv));
       o = vec4(c, 1.);
@@ -483,28 +598,98 @@ const SCENES = [
       const st = this.st;
       st.phase += dt * 0.07 * (1 + s.mids * 0.9);
       if (s.onKick) { st.phase += 0.1 * s.onKick; st.shock = Math.min(1.4, st.shock + 0.9 * s.onKick); }
+      if (s.drop) st.shock = 2;
       st.shock *= Math.exp(-dt * 2.4);
       return { phase: st.phase, shock: st.shock };
     },
   },
   {
-    name: "Tunnel", trails: 0.6, bloom: 1.1,
+    // Raymarched liquid sphere: a displaced SDF lit with diffuse, specular,
+    // fresnel rim and ambient occlusion. Latitude follows the spectrum.
+    name: "Orb", trails: 0.4, bloom: 1.0, scale: 0.75,
+    frag: `float gyroid(vec3 p){ return dot(sin(p), cos(p.yzx)); }
+    float lat(vec3 p){ return acos(clamp(p.y / max(length(p), 1e-4), -1., 1.)) / PI; }
+    float map(vec3 p){
+      float r = 1. + uSub * .1 + uShock * .18;
+      float d = length(p) - r;
+      vec3 q = p * (2.6 + uP.z) + vec3(0., uPhase * .7, uPhase * .3);
+      float g = gyroid(q) * (.06 + .14 * uEnergy) + gyroid(q * 2.7 + 1.3) * .025;
+      float sp = spec(lat(p));
+      float ridges = sin(atan(p.z, p.x) * uP.x + uPhase * 2.) * sp * (.06 + .1 * uHighs);
+      return (d + g + ridges) * .55;
+    }
+    vec3 nrm(vec3 p){ vec2 e = vec2(.0015, -.0015);
+      return normalize(e.xyy * map(p + e.xyy) + e.yyx * map(p + e.yyx) + e.yxy * map(p + e.yxy) + e.xxx * map(p + e.xxx)); }
+    float ao(vec3 p, vec3 n){ float o = 0., s = 1.; for (int i = 1; i <= 4; i++){ float h = .06 * float(i); o += (h - map(p + n * h)) * s; s *= .6; } return clamp(1. - 2.2 * o, 0., 1.); }
+    void main(){
+      vec2 uv = sUv();
+      float a = uP.y;
+      vec3 ro = vec3(sin(a) * 4.4, .9 * sin(a * .63), cos(a) * 4.4) * (1. - .07 * uKick);
+      vec3 fw = normalize(-ro), rt = normalize(cross(vec3(0., 1., 0.), fw)), up = cross(fw, rt);
+      vec3 rd = normalize(fw * 1.75 + rt * uv.x + up * uv.y);
+      float t = 0., minD = 1e3; bool hit = false;
+      for (int i = 0; i < 80; i++){
+        vec3 p = ro + rd * t; float d = map(p);
+        minD = min(minD, d);
+        if (d < .001 * t){ hit = true; break; }
+        t += d; if (t > 8.) break;
+      }
+      vec3 bg = mix(uC0, uC1 * .55, exp(-length(uv) * 1.8));
+      vec3 c = bg + uC2 * exp(-minD * 9.) * (.18 + .5 * uEnergy);
+      if (hit){
+        vec3 p = ro + rd * t, n = nrm(p), l = normalize(vec3(.6, .8, .35));
+        float dif = max(dot(n, l), 0.), occ = ao(p, n);
+        float spc = pow(max(dot(reflect(rd, n), l), 0.), 28.);
+        float fr = pow(1. - max(dot(n, -rd), 0.), 3.);
+        float band = spec(lat(p));
+        vec3 base = mix(uC1, uC2, smoothstep(.1, .9, dif * .8 + band * .5));
+        // a studio environment in the reflection: soft key light, horizon line, dark floor
+        vec3 r = reflect(rd, n);
+        float sky = smoothstep(-.15, .7, r.y);
+        vec3 env = mix(uC0, uC2 * .8, sky) + uC4 * pow(max(dot(r, l), 0.), 60.) * 1.5
+                 + uC3 * smoothstep(.04, 0., abs(r.y - .05)) * .5;
+        c = base * (.18 + .75 * dif) * occ;
+        c = mix(c, env, .25 + .55 * fr);
+        c += uC3 * spc * (.5 + uHighs) * occ;
+        c += uC4 * fr * (.15 + .9 * uKick);
+        c += uC3 * fr * band * .3;
+      }
+      o = vec4(c, 1.);
+    }`,
+    st: { phase: 0, orbit: 0.6, orbitV: 0.12, shock: 0, ridges: 6, zoom: 0 },
+    update(s, dt) {
+      const st = this.st;
+      st.phase += dt * (0.2 + s.mids * 0.5);
+      if (s.onBeat) st.orbitV += 0.08;
+      if (s.drop) st.orbitV += 1.2;
+      st.orbitV += (0.12 + s.energy * 0.15 - st.orbitV) * (1 - Math.exp(-dt * 1.2));
+      st.orbit += st.orbitV * dt;
+      if (s.onKick) st.shock = Math.min(1, st.shock + 0.8 * s.onKick);
+      st.shock *= Math.exp(-dt * 4);
+      if (s.onBar) st.ridges = 3 + Math.floor(Math.random() * 8);
+      st.zoom += ((s.centroid - 0.3) * 4 - st.zoom) * (1 - Math.exp(-dt / 2));
+      return { phase: st.phase, shock: st.shock, p: [st.ridges, st.orbit, st.zoom, 0] };
+    },
+  },
+  {
+    name: "Tunnel", trails: 0.6, bloom: 1.1, scale: 1,
     frag: `void main(){
       vec2 uv = sUv() * rot(uP.y);
       float r = length(uv) + 1e-3, a = atan(uv.y, uv.x);
       float z = .4 / r + uPhase;
       float m = abs(a / PI);
-      float sp = uSpec[int(clamp(m * 31., 0., 31.))];
+      float sp = spec(m);
       float ring = fract(z * 1.4);
       float line = smoothstep(.0, .025, ring) * smoothstep(.13, .03, ring);
       float spokes = pow(.5 + .5 * cos(a * 10. + z * uP.x), 10.);
       float depth = clamp(r * 1.7, 0., 1.);
+      float pulse = exp(-uBeat * 6.);
       vec3 c = mix(uC0, uC1, depth * .7);
       c += uC2 * line * (.3 + .9 * sp) * depth;
       c += uC3 * spokes * (.08 + .5 * uMids) * depth * depth;
       c += uC3 * sp * depth * depth * .25 * smoothstep(.15, .6, ring);
       c += uC4 * (uKick * .9) * line * depth;
-      c += uC3 * exp(-r * 10.) * (.25 + uEnergy);
+      c += uC3 * exp(-r * 10.) * (.25 + uEnergy + pulse * .4);
       o = vec4(c, 1.);
     }`,
     st: { phase: 0, twist: 3, roll: 0, rollV: 0 },
@@ -512,13 +697,80 @@ const SCENES = [
       const st = this.st;
       st.phase += dt * (0.35 + s.energy * 1.1);
       if (s.onKick) { st.phase += 0.12 * s.onKick; st.rollV += (Math.random() < 0.5 ? -1 : 1) * 0.9 * s.onKick; }
+      if (s.drop) st.phase += 1.5;
       st.rollV *= Math.exp(-dt * 2); st.roll += st.rollV * dt;
       st.twist += ((2 + s.centroid * 10) - st.twist) * (1 - Math.exp(-dt / 2));
       return { phase: st.phase, p: [st.twist, st.roll, 0, 0] };
     },
   },
   {
-    name: "Plate", trails: 0.35, bloom: 0.6,
+    // Raymarched flight down a corridor carved through a folded fractal,
+    // with volumetric glow gathered along each ray.
+    name: "Lattice", trails: 0.5, bloom: 1.1, scale: 0.6,
+    frag: `float de(vec3 p){
+      vec3 q = mod(p * .5 + 1., 2.) - 1.; // tile space with sponge cubes
+      float s = 2.;
+      for (int i = 0; i < 4; i++){
+        q = abs(q);
+        if (q.x < q.y) q.xy = q.yx;
+        if (q.x < q.z) q.xz = q.zx;
+        if (q.y < q.z) q.yz = q.zy;
+        q = q * 3. - vec3(2.) * (1. + .06 * sin(uP.x + float(i)));
+        if (q.z < -1.) q.z += 2.;
+        q.xy *= rot(uP.y * float(i + 1) * .5);
+        s *= 3.;
+      }
+      float frac = (length(max(abs(q) - 1., 0.)) - .02) / s * 2.;
+      return max(frac, .55 + .08 * sin(p.z * .7) - length(p.xy)); // keep a corridor open
+    }
+    vec3 nrm(vec3 p){ vec2 e = vec2(.002, -.002);
+      return normalize(e.xyy * de(p + e.xyy) + e.yyx * de(p + e.yyx) + e.yxy * de(p + e.yxy) + e.xxx * de(p + e.xxx)); }
+    void main(){
+      vec2 uv = sUv();
+      vec3 ro = vec3(.15 * sin(uPhase * .7), .12 * cos(uPhase * .5), uPhase);
+      vec3 rd = normalize(vec3(uv * rot(uP.z), 1.35));
+      rd.xz *= rot(.12 * sin(uPhase * .21)); rd.yz *= rot(.08 * sin(uPhase * .17));
+      float t = .05, glow = 0.; int steps = 0; bool hit = false;
+      for (int i = 0; i < 96; i++){
+        float d = de(ro + rd * t);
+        glow += .0035 / (1. + d * d * 3000.);
+        if (d < .0012 * t){ hit = true; break; }
+        t += d * .9; steps = i;
+        if (t > 14.) break;
+      }
+      float fog = exp(-t * .2);
+      vec3 c = uC0;
+      if (hit){
+        vec3 p = ro + rd * t, n = nrm(p);
+        float occ = pow(1. - float(steps) / 96., 1.5);
+        float dif = max(dot(n, -rd), 0.);
+        float rim = pow(1. - dif, 4.);
+        float band = spec(fract(p.z * .25));
+        vec3 base = mix(uC1, uC2, occ * occ);
+        c = base * (.2 + .9 * dif) * occ + uC3 * rim * (.2 + .7 * band);
+        c += uC4 * pow(dif, 30.) * (.3 + uHighs);
+      }
+      c = mix(uC0, c, fog);
+      c += uC3 * glow * (.25 + .9 * uEnergy) + uC4 * glow * uKick * .8;
+      c *= 1. - .3 * smoothstep(.4, 1.2, length(uv));
+      o = vec4(c, 1.);
+    }`,
+    st: { phase: 0, speed: 0.6, fold: 0, twist: 0, twistT: 0, roll: 0 },
+    update(s, dt) {
+      const st = this.st;
+      st.speed += ((0.45 + s.energy * 1.6) - st.speed) * (1 - Math.exp(-dt * 2));
+      st.phase += dt * st.speed;
+      if (s.onKick) st.phase += 0.05 * s.onKick;
+      if (s.drop) { st.phase += 2; st.twistT += 0.35; }
+      st.fold += dt * (0.1 + s.mids * 0.3);
+      if (s.onBar) st.twistT += (Math.random() - 0.5) * 0.12;
+      st.twist += (st.twistT - st.twist) * (1 - Math.exp(-dt * 3));
+      st.roll += dt * 0.05 * (1 + s.highs);
+      return { phase: st.phase, p: [st.fold, st.twist, st.roll, 0] };
+    },
+  },
+  {
+    name: "Plate", trails: 0.35, bloom: 0.6, scale: 1,
     frag: `float ch(vec2 p, float n, float m){ return cos(n * PI * p.x) * cos(m * PI * p.y) - cos(m * PI * p.x) * cos(n * PI * p.y); }
     void main(){
       vec2 uv = sUv() * 2.2;
@@ -545,22 +797,21 @@ const SCENES = [
       const st = this.st;
       st.since += dt;
       if (st.mix < 1) st.mix = Math.min(1, st.mix + dt / 0.55);
-      const want = (s.onKick && st.since > 1.4) || st.since > 7;
+      // On a tempo: change mode on the bar. Without one: on a kick, at most every 1.4 s.
+      const want = s.bpm ? s.onBar || s.drop : (s.onKick && st.since > 1.4) || st.since > 7;
       if (want && st.mix >= 1) {
-        // Higher, brighter music picks denser modes.
-        const base = 1 + Math.round(s.centroid * 7);
+        const base = 1 + Math.round(s.centroid * 7); // brighter music, denser modes
         let n = clamp(base + Math.floor(Math.random() * 3), 1, 10), m = clamp(n + 1 + Math.floor(Math.random() * 4), 2, 13);
         if (Math.random() < 0.5) [n, m] = [m, n];
         st.a = st.b; st.b = [n, m]; st.mix = 0; st.since = 0;
       }
       if (s.onKick) st.shock = Math.min(1, st.shock + 0.6 * s.onKick);
       st.shock *= Math.exp(-dt * 5);
-      const e = st.mix * st.mix * (3 - 2 * st.mix);
-      return { shock: st.shock, p: [st.a[0], st.a[1], st.b[0], st.b[1]], q: [e, 0, 0, 0] };
+      return { shock: st.shock, p: [st.a[0], st.a[1], st.b[0], st.b[1]], q: [smooth(st.mix), 0, 0, 0] };
     },
   },
   {
-    name: "Folds", trails: 0.85, bloom: 0.7,
+    name: "Folds", trails: 0.85, bloom: 0.7, scale: 1,
     frag: `void main(){
       vec2 uv = sUv();
       vec2 p = uv * (1.3 - .25 * uKick) * rot(uPhase * .25);
@@ -588,14 +839,15 @@ const SCENES = [
       const st = this.st;
       st.phase += dt * (0.25 + s.mids * 0.6);
       st.fold += dt * (st.foldV + s.energy * 0.5);
-      if (s.onKick) st.turnT += (Math.random() - 0.5) * 0.9 * s.onKick;
+      if (s.bpm ? s.onBeat && s.beatN % 2 === 0 : s.onKick) st.turnT += (Math.random() - 0.5) * 0.9;
+      if (s.drop) st.turnT += 1.6;
       if (s.onMid) st.fold += 0.12 * s.onMid;
       st.turn += (st.turnT - st.turn) * (1 - Math.exp(-dt * 5));
       return { phase: st.phase, p: [st.fold, st.turn, 0, 0] };
     },
   },
   {
-    name: "Scope", trails: 0.5, bloom: 0.8,
+    name: "Scope", trails: 0.5, bloom: 0.8, scale: 1,
     frag: `void main(){
       vec2 uv = sUv();
       float r = length(uv), a = atan(uv.y, uv.x);
@@ -619,6 +871,11 @@ const SCENES = [
       c += uC2 * exp(-abs(r - ring) * 40.) * .25;
       float kr = .6 + uQ.x * .5;
       c += uC4 * exp(-abs(r - kr) / (2. * px)) * (1. - uQ.x) * uQ.y;
+      // beat clock: four ticks around the outside, the current one lit
+      float tick = floor(mod(-a / (PI * .5) + 4.25, 4.));
+      float onTick = step(abs(tick - uQ.z), .5) * uQ.w;
+      float tickArc = smoothstep(.06, .0, abs(fract(-a / (PI * .5) + .25) - .5) - .2);
+      c += mix(uC1, uC4, onTick) * exp(-abs(r - .66) / (1.5 * px)) * tickArc * (.35 + .65 * onTick);
       c += uC4 * exp(-r * 18.) * (.15 + uKick);
       o = vec4(c, 1.);
     }`,
@@ -627,7 +884,7 @@ const SCENES = [
       const st = this.st;
       if (s.onKick) { st.ring = 0; st.hit = s.onKick; }
       st.ring = Math.min(1, st.ring + dt * 1.6);
-      return { q: [st.ring, st.hit, 0, 0] };
+      return { q: [st.ring, st.hit, s.beatN % 4, s.bpm ? 1 : 0] };
     },
   },
 ];
@@ -643,14 +900,38 @@ const PALETTES = [
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 
 /* --- post shaders */
+// Crossfade: the new scene eats the old one along a noise front with a lit edge.
+const MIX = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform sampler2D uA, uB; uniform vec2 uSA, uSB, uRes; uniform float uT; uniform vec3 uEdge;
+float hh(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(hh(i), hh(i + vec2(1, 0)), f.x), mix(hh(i + vec2(0, 1)), hh(i + 1.), f.x), f.y); }
+void main(){
+  vec2 q = vUv * vec2(uRes.x / uRes.y, 1.);
+  float n = vnoise(q * 3.) * .65 + vnoise(q * 11.) * .35;
+  float front = uT * 1.3 - .15;
+  float m = smoothstep(n - .07, n + .07, front);
+  vec3 a = texture(uA, vUv * uSA).rgb, b = texture(uB, vUv * uSB).rgb;
+  float edge = smoothstep(.09, 0., abs(front - n)) * step(.001, uT) * step(uT, .999);
+  o = vec4(mix(a, b, m) + uEdge * edge * .9, 1.);
+}`;
 const FEEDBACK = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 o;
-uniform sampler2D uCur, uPrev; uniform float uPersist, uZoom, uRot;
+uniform sampler2D uCur, uPrev; uniform vec2 uCurS; uniform float uPersist, uZoom, uRot, uFold, uFoldRot, uAsp;
+#define PI 3.14159265
+vec2 kale(vec2 uv){
+  if (uFold < 1.) return uv;
+  vec2 p = (uv - .5) * vec2(uAsp, 1.);
+  float r = length(p), a = atan(p.y, p.x) + uFoldRot, seg = PI / uFold;
+  a = mod(a, 2. * seg); a = abs(a - seg);
+  return vec2(cos(a), sin(a)) * r / vec2(uAsp, 1.) + .5;
+}
 void main(){
   vec2 c = vUv - .5; float s = sin(uRot), k = cos(uRot);
   c = mat2(k, -s, s, k) * c / uZoom;
   vec3 prev = texture(uPrev, c + .5).rgb * uPersist;
-  vec3 cur = texture(uCur, vUv).rgb;
+  vec3 cur = texture(uCur, clamp(kale(vUv), 0., 1.) * uCurS).rgb;
   o = vec4(max(cur, prev), 1.);
 }`;
 const BRIGHT = `#version 300 es
@@ -666,20 +947,26 @@ void main(){
   c += (texture(uT, vUv + uDir * 3.2308).rgb + texture(uT, vUv - uDir * 3.2308).rgb) * .070270;
   o = vec4(c, 1.);
 }`;
+// Finish: slight barrel lens, radial chromatic aberration, glow, filmic shoulder, grain.
 const FINISH = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 o;
-uniform sampler2D uFb, uB1, uB2; uniform float uGlow, uExposure, uFlash, uTime; uniform vec3 uFlashC; uniform vec2 uRes;
+uniform sampler2D uFb, uB1, uB2; uniform float uGlow, uExposure, uFlash, uTime, uAber, uLens, uGrain; uniform vec3 uFlashC;
 float h21(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-vec3 soft(vec3 c){ vec3 k = max(c - .78, 0.); return min(c, .78) + .22 * (1. - exp(-k / .22)); }
+// Scenes author colours in display space; light is added and tone-mapped in linear space.
+vec3 lin(vec3 c){ return pow(max(c, 0.), vec3(2.2)); }
+vec3 comp(vec2 uv){ return lin(texture(uFb, uv).rgb) + lin(texture(uB1, uv).rgb * .7 + texture(uB2, uv).rgb * 1.1) * uGlow; }
+vec3 filmic(vec3 x){ return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
 void main(){
-  vec3 c = texture(uFb, vUv).rgb;
-  c += (texture(uB1, vUv).rgb * .7 + texture(uB2, vUv).rgb * 1.1) * uGlow;
-  c *= uExposure;
-  c += uFlashC * uFlash;
-  c = soft(c);
-  vec2 v = vUv - .5; c *= 1. - .25 * dot(v, v) * 2.;
-  c += (h21(gl_FragCoord.xy + fract(uTime) * 97.) - .5) / 255. * 2.;
-  o = vec4(c, 1.);
+  vec2 c = vUv - .5; float r2 = dot(c, c);
+  vec2 uv = .5 + c * (1. - uLens * r2);
+  vec2 off = c * uAber * (1. + r2 * 3.);
+  vec3 col = vec3(comp(uv + off).r, comp(uv).g, comp(uv - off).b);
+  col = col * uExposure + lin(uFlashC) * uFlash;
+  col = pow(filmic(col), vec3(1. / 2.2));
+  col *= 1. - .45 * r2;
+  float l = dot(col, vec3(.299, .587, .114));
+  col += (h21(gl_FragCoord.xy + fract(uTime) * 917.) - .5) * uGrain * (1. - l * .6);
+  o = vec4(col, 1.);
 }`;
 
 function compile(type, src) {
@@ -723,11 +1010,14 @@ function resize() {
   W = w; H = h; canvas.width = w; canvas.height = h;
   Object.values(rt).forEach((t) => Array.isArray(t) ? t.forEach(freeTarget) : freeTarget(t));
   const hw = Math.max(2, w >> 1), hh = Math.max(2, h >> 1), qw = Math.max(2, w >> 2), qh = Math.max(2, h >> 2);
-  rt = { scene: target(w, h), fb: [target(w, h), target(w, h)], b1: target(hw, hh), b1t: target(hw, hh), b2: target(qw, qh), b2t: target(qw, qh) };
+  rt = {
+    a: target(w, h), b: target(w, h), mix: target(w, h), fb: [target(w, h), target(w, h)],
+    b1: target(hw, hh), b1t: target(hw, hh), b2: target(qw, qh), b2t: target(qw, qh),
+  };
 }
-function draw(prog, t, setup) {
+function draw(prog, t, setup, vw, vh) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fbo : null);
-  gl.viewport(0, 0, t ? t.w : W, t ? t.h : H);
+  gl.viewport(0, 0, vw || (t ? t.w : W), vh || (t ? t.h : H));
   gl.useProgram(prog.p);
   setup(prog);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -737,26 +1027,75 @@ function blur(src, tmp, spread) {
   draw(progs.blur, tmp, (p) => { bind(p, "uT", 0, src); gl.uniform2f(p.u("uDir"), spread / src.w, 0); });
   draw(progs.blur, src, (p) => { bind(p, "uT", 0, tmp); gl.uniform2f(p.u("uDir"), 0, spread / src.h); });
 }
+// Draw one scene into a target at its own internal resolution; returns the UV scale to read it back.
+function renderScene(idx, st, tgt, d, now) {
+  const sc = SCENES[idx], p = sceneProgs[idx];
+  const vw = Math.max(2, Math.round(tgt.w * sc.scale)), vh = Math.max(2, Math.round(tgt.h * sc.scale));
+  draw(p, tgt, () => {
+    gl.uniform2f(p.u("uRes"), vw, vh);
+    gl.uniform1f(p.u("uTime"), now % 1000);
+    gl.uniform1f(p.u("uPhase"), st.phase || 0);
+    gl.uniform1f(p.u("uShock"), st.shock || 0);
+    gl.uniform1f(p.u("uBeat"), d.bpm ? d.beat : 1);
+    gl.uniform1f(p.u("uKick"), d.kick); gl.uniform1f(p.u("uSub"), d.sub);
+    gl.uniform1f(p.u("uMids"), d.mids); gl.uniform1f(p.u("uHighs"), d.highs);
+    gl.uniform1f(p.u("uAir"), d.air); gl.uniform1f(p.u("uEnergy"), d.energy);
+    gl.uniform4fv(p.u("uP"), st.p || [0, 0, 0, 0]);
+    gl.uniform4fv(p.u("uQ"), st.q || [0, 0, 0, 0]);
+    gl.uniform1fv(p.u("uSpec"), d.spec);
+    gl.uniform1fv(p.u("uWave"), d.wave);
+    ["uC0", "uC1", "uC2", "uC3", "uC4"].forEach((n, i) => gl.uniform3fv(p.u(n), palNow[i]));
+  }, vw, vh);
+  return [vw / tgt.w, vh / tgt.h];
+}
 
 /* ------------------------------------------------------------------ state */
 const knobs = [
   { id: "drive", label: "Drive", v: 0.5, help: "How hard the music pushes the picture" },
-  { id: "glow", label: "Glow", v: REDUCED ? 0.2 : 0.5, help: "Bloom and beat flash" },
+  { id: "glow", label: "Glow", v: REDUCED ? 0.2 : 0.5, help: "Bloom, lens fringing and beat flash" },
   { id: "trails", label: "Trails", v: REDUCED ? 0 : 0.45, help: "How long light lingers" },
   { id: "bright", label: "Bright", v: 0.5, help: "Exposure" },
 ];
 const K = Object.fromEntries(knobs.map((k) => [k.id, k]));
+const MIRRORS = [{ name: "Off", fold: 0 }, { name: "×4", fold: 2 }, { name: "×6", fold: 3 }, { name: "×8", fold: 4 }, { name: "×12", fold: 6 }];
 let cur = 0, pal = 0, palFrom = PALETTES[0].c.map(hex), palNow = palFrom.map((c) => c.slice()), palT = 1;
-let fbi = 0, flash = 0, switchT = 9, last = performance.now() / 1000, frameEma = 16, scaleCheck = 0;
+let mirror = 0, foldRot = 0;
+let xFrom = -1, xT = 1; const XFADE = 1.4;
+let auto = false, autoSince = 0, autoChanges = 0;
+let fbi = 0, flash = 0, last = performance.now() / 1000, frameEma = 16, scaleCheck = 0;
 
-function setScene(i) {
-  cur = (i + SCENES.length) % SCENES.length; switchT = 0;
+function setScene(i, quiet) {
+  i = (i + SCENES.length) % SCENES.length;
+  if (i === cur) return;
+  xFrom = cur; xT = 0; cur = i; autoSince = 0;
   document.querySelectorAll("#scenes .chip").forEach((b, j) => b.setAttribute("aria-checked", String(j === cur)));
-  toast(SCENES[cur].name);
+  if (!quiet) toast(SCENES[cur].name);
 }
 function setPalette(i) {
   palFrom = palNow.map((c) => c.slice()); pal = (i + PALETTES.length) % PALETTES.length; palT = 0;
   document.querySelectorAll("#pals .sw").forEach((b, j) => b.setAttribute("aria-checked", String(j === pal)));
+}
+function setMirror(i) {
+  mirror = (i + MIRRORS.length) % MIRRORS.length;
+  document.querySelectorAll("#mirror .chip").forEach((b, j) => b.setAttribute("aria-checked", String(j === mirror)));
+}
+function setAuto(on) {
+  auto = on; autoSince = 0;
+  $("autoBtn").setAttribute("aria-pressed", String(auto));
+  toast(auto ? "Autopilot on: scenes change on phrases and drops" : "Autopilot off");
+}
+function autopilot(s, dt) {
+  if (!auto || source === "none") return;
+  autoSince += dt;
+  const phrase = s.bpm ? s.onPhrase && autoSince > 8 : autoSince > 22;
+  if (!(s.drop || phrase)) return;
+  let next = cur;
+  while (next === cur) next = Math.floor(Math.random() * SCENES.length);
+  setScene(next, true);
+  if (++autoChanges % 2 === 0 || s.drop) setPalette(Math.floor(Math.random() * PALETTES.length));
+  if (s.drop && !REDUCED && Math.random() < 0.5) setMirror(1 + Math.floor(Math.random() * (MIRRORS.length - 1)));
+  else if (Math.random() < 0.3) setMirror(0);
+  toast((s.drop ? "Drop: " : "") + SCENES[cur].name);
 }
 
 function frame(nowMs) {
@@ -773,47 +1112,52 @@ function frame(nowMs) {
   resize();
 
   const s = analyse(dt, now);
+  autopilot(s, dt);
   // Drive scales the reaction, not the measurement.
   const g = 0.3 + 1.4 * K.drive.v;
   const d = { ...s, kick: Math.min(1.2, s.kick * g), sub: Math.min(1.2, s.sub * g), mids: Math.min(1.2, s.mids * g),
               highs: Math.min(1.2, s.highs * g), air: Math.min(1.2, s.air * g), energy: Math.min(1.2, s.energy * g),
               onKick: Math.min(1, s.onKick * g), onMid: Math.min(1, s.onMid * g), onHigh: Math.min(1, s.onHigh * g) };
-  meters(s);
+  readouts(s);
 
-  const sc = SCENES[cur], st = sc.update(d, dt) || {};
   if (palT < 1) {
     palT = Math.min(1, palT + dt / 0.8);
-    const to = PALETTES[pal].c.map(hex), e = palT * palT * (3 - 2 * palT);
+    const to = PALETTES[pal].c.map(hex), e = smooth(palT);
     palNow = palFrom.map((c, i) => c.map((x, j) => x + (to[i][j] - x) * e));
   }
 
-  // 1. scene
-  const sp = sceneProgs[cur];
-  draw(sp, rt.scene, (p) => {
-    gl.uniform2f(p.u("uRes"), rt.scene.w, rt.scene.h);
-    gl.uniform1f(p.u("uTime"), now % 1000);
-    gl.uniform1f(p.u("uPhase"), st.phase || 0);
-    gl.uniform1f(p.u("uShock"), st.shock || 0);
-    gl.uniform1f(p.u("uKick"), d.kick); gl.uniform1f(p.u("uSub"), d.sub);
-    gl.uniform1f(p.u("uMids"), d.mids); gl.uniform1f(p.u("uHighs"), d.highs);
-    gl.uniform1f(p.u("uAir"), d.air); gl.uniform1f(p.u("uEnergy"), d.energy);
-    gl.uniform4fv(p.u("uP"), st.p || [0, 0, 0, 0]);
-    gl.uniform4fv(p.u("uQ"), st.q || [0, 0, 0, 0]);
-    gl.uniform1fv(p.u("uSpec"), s.spec);
-    gl.uniform1fv(p.u("uWave"), s.wave);
-    ["uC0", "uC1", "uC2", "uC3", "uC4"].forEach((n, i) => gl.uniform3fv(p.u(n), palNow[i]));
-  });
+  // 1. scene(s): both run while a crossfade is in progress
+  const sc = SCENES[cur];
+  const sA = renderScene(cur, sc.update(d, dt) || {}, rt.a, d, now);
+  let src = rt.a, srcS = sA;
+  if (xFrom >= 0) {
+    xT = Math.min(1, xT + dt / XFADE);
+    const sB = renderScene(xFrom, SCENES[xFrom].update(d, dt) || {}, rt.b, d, now);
+    draw(progs.mix, rt.mix, (p) => {
+      bind(p, "uA", 0, rt.b); bind(p, "uB", 1, rt.a);
+      gl.uniform2fv(p.u("uSA"), sB); gl.uniform2fv(p.u("uSB"), sA);
+      gl.uniform2f(p.u("uRes"), W, H);
+      gl.uniform1f(p.u("uT"), smooth(xT));
+      gl.uniform3fv(p.u("uEdge"), palNow[4]);
+    });
+    src = rt.mix; srcS = [1, 1];
+    if (xT >= 1) xFrom = -1;
+  }
 
-  // 2. trails (feedback); a scene change dissolves through it
-  switchT += dt;
-  let persist = K.trails.v * sc.trails * 0.93;
-  if (switchT < 0.9) persist = Math.max(persist, 0.94 * (1 - switchT / 0.9));
+  // 2. mirror + trails (feedback)
+  const fold = MIRRORS[mirror].fold;
+  foldRot += dt * (0.04 + d.mids * 0.12) + (d.onKick && fold ? 0.06 * d.onKick : 0);
+  const persist = K.trails.v * sc.trails * 0.93;
   const prev = rt.fb[fbi], next = rt.fb[1 - fbi]; fbi = 1 - fbi;
   draw(progs.feedback, next, (p) => {
-    bind(p, "uCur", 0, rt.scene); bind(p, "uPrev", 1, prev);
+    bind(p, "uCur", 0, src); bind(p, "uPrev", 1, prev);
+    gl.uniform2fv(p.u("uCurS"), srcS);
     gl.uniform1f(p.u("uPersist"), persist);
     gl.uniform1f(p.u("uZoom"), 1.004 + 0.012 * d.kick);
     gl.uniform1f(p.u("uRot"), 0.003 * Math.sin(now * 0.31));
+    gl.uniform1f(p.u("uFold"), fold);
+    gl.uniform1f(p.u("uFoldRot"), foldRot);
+    gl.uniform1f(p.u("uAsp"), W / H);
   });
 
   // 3. bloom at half and quarter resolution
@@ -824,16 +1168,58 @@ function frame(nowMs) {
   blur(rt.b2, rt.b2t, 1.5); blur(rt.b2, rt.b2t, 2.5);
 
   // 4. finish to screen
-  flash = Math.max(flash * Math.exp(-dt * 10), REDUCED ? 0 : d.onKick * heat * 0.16);
+  flash = Math.max(flash * Math.exp(-dt * 10), REDUCED ? 0 : Math.max(d.onKick * heat * 0.16, s.drop * heat * 0.6));
   draw(progs.finish, null, (p) => {
     bind(p, "uFb", 0, next); bind(p, "uB1", 1, rt.b1); bind(p, "uB2", 2, rt.b2);
     gl.uniform1f(p.u("uGlow"), (0.15 + 1.5 * heat) * sc.bloom * (1 + d.kick * heat * 0.8));
-    gl.uniform1f(p.u("uExposure"), 0.55 + 0.9 * K.bright.v);
+    gl.uniform1f(p.u("uExposure"), 0.9 + 1.6 * K.bright.v);
     gl.uniform1f(p.u("uFlash"), flash);
     gl.uniform3fv(p.u("uFlashC"), palNow[4]);
     gl.uniform1f(p.u("uTime"), now);
-    gl.uniform2f(p.u("uRes"), W, H);
+    gl.uniform1f(p.u("uAber"), REDUCED ? 0.002 : 0.003 + heat * (0.004 + 0.014 * d.kick));
+    gl.uniform1f(p.u("uLens"), 0.08);
+    gl.uniform1f(p.u("uGrain"), 0.035);
   });
+}
+
+/* --------------------------------------------------------------- recording */
+let rec = null;
+function toggleRec() {
+  if (rec) { rec.mr.stop(); return; }
+  if (!window.MediaRecorder || !canvas.captureStream) { toast("This browser can't record video."); return; }
+  ensureAudio();
+  if (!recDest) { recDest = ac.createMediaStreamDestination(); tap.connect(recDest); }
+  const stream = canvas.captureStream(60);
+  recDest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+  const types = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+  const mimeType = types.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+  let mr;
+  try { mr = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 16e6, audioBitsPerSecond: 256e3 }); }
+  catch (e) { toast("Recording failed to start."); return; }
+  const chunks = [], t0 = performance.now();
+  mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  mr.onstop = () => {
+    clearInterval(rec.timer);
+    const type = mr.mimeType || mimeType || "video/webm";
+    const blob = new Blob(chunks, { type });
+    const ext = type.includes("mp4") ? "mp4" : "webm";
+    const d = new Date(), pad = (n) => String(n).padStart(2, "0");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `audiovisor-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    stream.getVideoTracks().forEach((t) => t.stop());
+    rec = null;
+    $("recBtn").setAttribute("aria-pressed", "false"); $("recBtn").textContent = "Rec";
+    toast(`Saved ${ext.toUpperCase()} (${(blob.size / 1048576).toFixed(1)} MB)`);
+  };
+  mr.start(1000);
+  rec = { mr, timer: setInterval(() => {
+    const s = Math.floor((performance.now() - t0) / 1000);
+    $("recBtn").textContent = `● ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }, 250) };
+  $("recBtn").setAttribute("aria-pressed", "true"); $("recBtn").textContent = "● 0:00";
 }
 
 /* --------------------------------------------------------------------- UI */
@@ -860,6 +1246,13 @@ const meterBars = [];
     b.onclick = () => setPalette(i);
     pEl.appendChild(b);
   });
+  const mEl = $("mirror");
+  MIRRORS.forEach((mm, i) => {
+    const b = document.createElement("button");
+    b.className = "chip"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(i === 0));
+    b.textContent = mm.name; b.onclick = () => setMirror(i);
+    mEl.appendChild(b);
+  });
   const kEl = $("knobs");
   knobs.forEach((k) => {
     const w = document.createElement("div"); w.className = "knob";
@@ -870,22 +1263,27 @@ const meterBars = [];
   });
 })();
 
-let kickShow = 0;
-function meters(s) {
+let kickShow = 0, lastBpmText = "";
+const beatDots = [...document.querySelectorAll("#beats i")];
+function readouts(s) {
   for (let k = 0; k < BANDS; k++) meterBars[k].style.transform = `scaleY(${Math.max(0.04, s.bands[k]).toFixed(3)})`;
   kickShow = Math.max(kickShow * 0.88, s.onKick ? 1 : 0);
   $("kickDot").style.opacity = (0.15 + 0.85 * kickShow).toFixed(2);
+  const txt = s.bpm ? `<b>${Math.round(s.bpm)}</b> bpm` : "— bpm";
+  if (txt !== lastBpmText) { $("bpm").innerHTML = txt; lastBpmText = txt; }
+  const on = s.bpm ? s.beatN % 4 : -1;
+  beatDots.forEach((dot, i) => dot.classList.toggle("on", i === on));
 }
 
 let toastT = 0;
 function toast(msg) {
   const t = $("toast"); t.textContent = msg; t.classList.add("on");
-  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1400);
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1600);
 }
 
-function uiSource(name) {
-  const labels = { none: "No source", demo: "Demo loop · 122 bpm", mic: "Microphone" };
-  $("srcName").textContent = source === "file" ? name || "Track" : labels[source];
+function uiSource() {
+  const labels = { none: "No source", demo: "Demo loop · 122 bpm", mic: "Microphone", file: media.dataset.name || "Track" };
+  $("srcName").textContent = labels[source] || (media.src ? media.dataset.name : "No source");
   $("demoBtn").setAttribute("aria-pressed", String(source === "demo"));
   $("micBtn").setAttribute("aria-pressed", String(source === "mic"));
   $("playBtn").disabled = source === "none" && !media.src;
@@ -896,21 +1294,23 @@ function uiSource(name) {
   nudge();
 }
 function togglePlay() {
-  if (source === "demo" || source === "mic") { stopAll(); }
+  if (source === "demo" || source === "mic") stopAll();
   else if (source === "file") { media.paused ? media.play() : media.pause(); }
   else if (media.src) { ensureAudio(); source = "file"; media.play(); }
-  else { startDemo(); }
-  setTimeout(() => uiSource(media.src ? decodeURIComponent((media.dataset.name || "Track")) : undefined), 30);
+  else startDemo();
+  uiSource();
 }
-media.addEventListener("play", () => uiSource(media.dataset.name));
-media.addEventListener("pause", () => uiSource(media.dataset.name));
+media.addEventListener("play", uiSource);
+media.addEventListener("pause", uiSource);
 
 function pickFile() { $("file").click(); }
-$("file").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) { media.dataset.name = f.name; startFile(f); } e.target.value = ""; });
+$("file").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) startFile(f); e.target.value = ""; });
 $("demoBig").onclick = $("demoBtn").onclick = () => { if (source === "demo") stopAll(); else startDemo(); uiSource(); };
 $("fileBig").onclick = $("fileBtn").onclick = pickFile;
 $("micBig").onclick = $("micBtn").onclick = () => { if (source === "mic") { stopAll(); uiSource(); } else startMic(); };
 $("playBtn").onclick = togglePlay;
+$("autoBtn").onclick = () => setAuto(!auto);
+$("recBtn").onclick = toggleRec;
 $("fsBtn").onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); };
 
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag"); });
@@ -918,19 +1318,23 @@ addEventListener("dragleave", () => document.body.classList.remove("drag"));
 addEventListener("drop", (e) => {
   e.preventDefault(); document.body.classList.remove("drag");
   const f = e.dataTransfer.files[0];
-  if (f) { media.dataset.name = f.name; startFile(f); }
+  if (f) startFile(f);
 });
 
 addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT" && e.target.type !== "range") return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const onRange = e.target.type === "range";
   const n = parseInt(e.key, 10);
   if (n >= 1 && n <= SCENES.length) setScene(n - 1);
-  else if (e.key === "ArrowRight" && e.target.type !== "range") setScene(cur + 1);
-  else if (e.key === "ArrowLeft" && e.target.type !== "range") setScene(cur - 1);
+  else if (e.key === "ArrowRight" && !onRange) setScene(cur + 1);
+  else if (e.key === "ArrowLeft" && !onRange) setScene(cur - 1);
   else if (e.key === " " && e.target === document.body) { e.preventDefault(); togglePlay(); }
   else if (e.key === "p" || e.key === "P") setPalette(pal + 1);
+  else if (e.key === "m" || e.key === "M") setMirror(mirror + 1);
+  else if (e.key === "a" || e.key === "A") setAuto(!auto);
+  else if (e.key === "r" || e.key === "R") toggleRec();
   else if (e.key === "f" || e.key === "F") $("fsBtn").click();
-  else if (e.key === "h" || e.key === "H") document.body.classList.toggle("idle");
+  else if (e.key === "h" || e.key === "H") { document.body.classList.toggle("idle"); return; }
   else return;
   nudge();
 });
@@ -953,7 +1357,7 @@ if (!gl) {
   document.querySelector(".start .row").hidden = true;
 } else {
   try {
-    progs = { feedback: program(FEEDBACK), bright: program(BRIGHT), blur: program(BLUR), finish: program(FINISH) };
+    progs = { mix: program(MIX), feedback: program(FEEDBACK), bright: program(BRIGHT), blur: program(BLUR), finish: program(FINISH) };
     sceneProgs = SCENES.map((s) => program(HEAD + s.frag));
     canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); location.reload(); });
     requestAnimationFrame(frame);
@@ -963,7 +1367,7 @@ if (!gl) {
     $("startText").textContent = String(err.message).split("\n")[0];
   }
 }
-window.__visor = { S, setScene, setPalette, startDemo, SCENES }; // handy for testing
+window.__visor = { S, tempo, setScene, setPalette, setMirror, setAuto, startDemo, SCENES }; // for testing
 </script>
 </body>
 </html>
