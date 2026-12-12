@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c0f">
+<title>Audiovisor Scenes — music you can watch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300;12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#16191d; --bezel:#0a0c0f; --rule:#333b43;
+  --ivory:#ece6da; --dim:#8f949c; --amber:#e8a33d; --signal:#c8513b;
+  --glass:rgba(10,12,15,.74);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bezel)}
+body{
+  color:var(--ivory);
+  font-family:"Bricolage Grotesque",ui-sans-serif,system-ui,"Segoe UI",sans-serif;
+  font-size:15px;line-height:1.4;font-variant-numeric:tabular-nums;
+}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+
+#gl{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none}
+
+.hud{position:fixed;inset:0;pointer-events:none;transition:opacity .4s}
+.hud > *{pointer-events:auto}
+body.idle .hud{opacity:0}
+body.idle{cursor:none}
+
+/* top strip */
+.top{
+  position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;
+  padding:calc(14px + env(safe-area-inset-top)) 18px 0;pointer-events:none;
+}
+.mark{margin:0;font-weight:800;font-size:17px;letter-spacing:-.02em}
+.mark span{color:var(--amber)}
+.mark em{font-style:normal;font-weight:300;color:var(--dim);margin-left:6px}
+.mark a{color:inherit;text-decoration:none;pointer-events:auto}
+.meters{display:flex;align-items:flex-end;gap:3px;height:22px}
+.meters i{display:block;width:5px;height:100%;background:var(--ivory);opacity:.75;transform-origin:bottom;transform:scaleY(.04)}
+.meters b{display:block;width:9px;height:9px;border-radius:50%;background:var(--signal);margin-left:8px;align-self:center;opacity:.15}
+
+/* start card */
+.start{
+  position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);
+  width:min(520px,calc(100vw - 32px));padding:28px 28px 22px;
+  background:var(--glass);border:1px solid var(--rule);border-radius:4px;
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+}
+.start h1{margin:0 0 6px;font-size:clamp(24px,4.4vw,32px);font-weight:700;letter-spacing:-.025em;line-height:1.1}
+.start p{margin:0 0 18px;color:var(--dim);max-width:40ch}
+.start .row{display:flex;flex-wrap:wrap;gap:8px}
+.start .fine{margin:16px 0 0;font-size:12.5px}
+.start[hidden]{display:none}
+.start:not([hidden]) ~ .deck{display:none} /* the card has the same three buttons */
+.drag .start{border-color:var(--amber)}
+
+.btn{
+  display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;
+  border:1px solid var(--rule);border-radius:3px;background:rgba(43,49,55,.6);font-weight:500;
+  transition:background .15s,border-color .15s,transform .1s;
+}
+.btn:hover{background:rgba(60,68,76,.75)}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--amber);border-color:var(--amber);color:#1a1205}
+.btn.primary:hover{background:#f0b25a}
+.btn[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}
+
+/* deck */
+.deck{
+  position:absolute;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;
+  padding:10px 14px;background:var(--glass);border:1px solid var(--rule);border-radius:4px;
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+}
+.group{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.label{font-size:11.5px;color:var(--dim);margin-right:4px;letter-spacing:.04em;text-transform:uppercase}
+.play{width:38px;height:38px;border-radius:50%;background:var(--amber);color:#1a1205;display:grid;place-items:center}
+.play svg{width:16px;height:16px;fill:currentColor}
+.play:disabled{opacity:.35;cursor:default}
+.src{min-width:0;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:13.5px}
+.chip{
+  height:32px;padding:0 11px;border-radius:3px;border:1px solid transparent;color:var(--dim);
+  display:inline-flex;align-items:center;gap:6px;transition:color .15s,border-color .15s,background .15s;
+}
+.chip kbd{font:inherit;font-size:11px;opacity:.6}
+.chip:hover{color:var(--ivory);background:rgba(255,255,255,.04)}
+.chip[aria-checked="true"]{color:var(--ivory);border-color:var(--rule);background:rgba(255,255,255,.06)}
+.sw{width:26px;height:26px;border-radius:50%;border:2px solid transparent;padding:0;overflow:hidden}
+.sw[aria-checked="true"]{border-color:var(--ivory)}
+.sw span{display:block;width:100%;height:100%;border-radius:50%}
+.knob{display:flex;flex-direction:column;gap:2px;width:96px}
+.knob label{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);letter-spacing:.04em;text-transform:uppercase}
+.knob input{width:100%;accent-color:var(--amber);margin:0;height:18px}
+.spacer{flex:1}
+.icon{width:36px;height:36px;display:grid;place-items:center;border-radius:3px;color:var(--dim)}
+.icon:hover{color:var(--ivory);background:rgba(255,255,255,.05)}
+.icon svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8}
+
+.toast{
+  position:absolute;left:50%;top:calc(56px + env(safe-area-inset-top));transform:translateX(-50%);
+  padding:7px 12px;border-radius:3px;background:var(--glass);border:1px solid var(--rule);font-size:13.5px;
+  opacity:0;transition:opacity .25s;pointer-events:none;
+}
+.toast.on{opacity:1}
+
+@media (max-width:760px){
+  .deck{gap:8px 14px;padding:10px}
+  .knob{width:calc(50% - 10px)}
+  .chip kbd{display:none}
+  .src{max-width:14ch}
+}
+@media (prefers-reduced-motion:reduce){ .hud{transition:none} }
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="Audio-reactive visuals"></canvas>
+
+<div class="hud" id="hud">
+  <header class="top">
+    <p class="mark"><a href="../">audio<span>visor</span></a><em>scenes</em></p>
+    <div class="meters" id="meters" aria-hidden="true"></div>
+  </header>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <section class="start" id="start" aria-labelledby="startTitle">
+    <h1 id="startTitle">Play something. Watch it move.</h1>
+    <p id="startText">Drop a track anywhere on the page, use your microphone, or start the built-in loop.</p>
+    <div class="row">
+      <button class="btn primary" id="demoBig">Play the demo loop</button>
+      <button class="btn" id="fileBig">Open a track</button>
+      <button class="btn" id="micBig">Use microphone</button>
+    </div>
+    <p class="fine">Contains flashing light on beats. Set Glow to zero to soften it.</p>
+  </section>
+
+  <footer class="deck" id="deck">
+    <div class="group">
+      <button class="play" id="playBtn" aria-label="Play" disabled><svg viewBox="0 0 24 24" id="playIcon"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+      <span class="src" id="srcName">No source</span>
+    </div>
+    <div class="group">
+      <button class="btn" id="demoBtn" aria-pressed="false">Demo</button>
+      <button class="btn" id="fileBtn">File</button>
+      <button class="btn" id="micBtn" aria-pressed="false">Mic</button>
+    </div>
+    <div class="group" role="radiogroup" aria-label="Scene" id="scenes"><span class="label">Scene</span></div>
+    <div class="group" role="radiogroup" aria-label="Palette" id="pals"></div>
+    <div class="group" id="knobs"></div>
+    <span class="spacer"></span>
+    <button class="icon" id="fsBtn" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </footer>
+</div>
+
+<input type="file" id="file" accept="audio/*,video/*" hidden>
+<audio id="media" preload="auto"></audio>
+
+<script>
+"use strict";
+/* ==========================================================================
+   Audiovisor Scenes
+   Pipeline:  audio source -> AnalyserNode -> 8 octave bands + 32 log bins
+              -> self-normalising envelopes + onset detectors (signals)
+              -> scene.update(signals) -> scene fragment shader
+              -> feedback (trails) -> bloom -> grade -> screen
+   ========================================================================== */
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ------------------------------------------------------------------ audio */
+let ac = null, analyser = null, bus = null, monitorGain = null;
+let mediaNode = null, micStream = null, micNode = null, demo = null;
+let source = "none"; // none | demo | file | mic
+const media = $("media");
+
+const FFT_N = 2048;
+const BANDS = 8, SPEC = 32, WAVE = 64;
+const BAND_EDGES = [40, 80, 160, 320, 640, 1280, 2560, 5120, 16000];
+let bandRange = [], specRange = [];
+let fdb, tdom;
+
+function ensureAudio() {
+  if (!ac) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ac = new AC();
+    analyser = ac.createAnalyser();
+    analyser.fftSize = FFT_N;
+    analyser.smoothingTimeConstant = 0; // envelopes below do the smoothing
+    bus = ac.createGain();             // what you hear AND what we analyse
+    monitorGain = ac.createGain();
+    bus.connect(analyser);
+    bus.connect(monitorGain).connect(ac.destination);
+    fdb = new Float32Array(FFT_N / 2);
+    tdom = new Float32Array(FFT_N);
+    const binHz = ac.sampleRate / FFT_N, top = FFT_N / 2 - 1;
+    bandRange = [];
+    for (let k = 0; k < BANDS; k++) {
+      const lo = clamp(Math.round(BAND_EDGES[k] / binHz), 1, top);
+      const hi = clamp(Math.round(BAND_EDGES[k + 1] / binHz), lo, top);
+      bandRange.push([lo, hi]);
+    }
+    specRange = [];
+    const f0 = 40, f1 = 16000, r = Math.pow(f1 / f0, 1 / SPEC);
+    for (let j = 0; j < SPEC; j++) {
+      const lo = clamp(Math.round((f0 * Math.pow(r, j)) / binHz), 1, top);
+      const hi = clamp(Math.round((f0 * Math.pow(r, j + 1)) / binHz), lo, top);
+      specRange.push([lo, hi]);
+    }
+  }
+  if (ac.state === "suspended") ac.resume();
+}
+
+function stopAll() {
+  if (demo) { clearInterval(demo.timer); demo.out.disconnect(); demo = null; }
+  if (!media.paused) media.pause();
+  if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+  if (micNode) { micNode.disconnect(); micNode = null; }
+  source = "none";
+}
+
+/* --- demo loop: a small synthesized groove so the page works with no input */
+let noiseBuf = null;
+function startDemo() {
+  ensureAudio();
+  stopAll();
+  if (!noiseBuf) {
+    noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const comp = ac.createDynamicsCompressor();
+  comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
+  const out = ac.createGain(); out.gain.value = 0.8;
+  comp.connect(out).connect(bus);
+  const bpm = 122, step = 60 / bpm / 4;
+  demo = { out, comp, step, i: 0, next: ac.currentTime + 0.08, timer: 0 };
+  demo.timer = setInterval(scheduleDemo, 25);
+  scheduleDemo();
+  source = "demo";
+}
+
+const BASS_ROOTS = [55, 43.65, 65.41, 49]; // A1 F1 C2 G1
+const CHORDS = [[220, 261.6, 329.6], [174.6, 220, 261.6], [196, 261.6, 329.6], [196, 246.9, 293.7]];
+function scheduleDemo() {
+  if (!demo) return;
+  while (demo.next < ac.currentTime + 0.12) {
+    const i = demo.i, t = demo.next;
+    const s16 = i % 16, bar = Math.floor(i / 16) % 8, chord = Math.floor(i / 16) % 4;
+    const breakBar = bar === 7;
+    if (s16 % 4 === 0 && !(breakBar && s16 >= 8)) kick(t);
+    if (s16 === 4 || s16 === 12) clap(t, breakBar ? 0.5 : 1);
+    if (s16 % 2 === 0) hat(t, s16 % 4 === 2 ? 0.22 : 0.06, s16 % 4 === 2 ? 0.11 : 0.04);
+    if (s16 % 4 === 2 && !breakBar) bass(t, BASS_ROOTS[chord] * (s16 === 10 ? 2 : 1));
+    if (s16 === 0) pad(t, CHORDS[chord], demo.step * 16);
+    if (breakBar && s16 >= 8 && s16 % 2 === 0) clap(t, 0.35 + s16 * 0.03);
+    demo.next += demo.step;
+    demo.i = (i + 1) % 128;
+  }
+}
+function env(g, t, peak, a, d) {
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + a);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
+}
+function kick(t) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(165, t);
+  o.frequency.exponentialRampToValueAtTime(46, t + 0.11);
+  env(g, t, 1, 0.002, 0.42);
+  o.connect(g).connect(demo.comp); o.start(t); o.stop(t + 0.5);
+}
+function noise(t, dur) { const n = ac.createBufferSource(); n.buffer = noiseBuf; n.start(t, Math.random() * 0.5); n.stop(t + dur); return n; }
+function clap(t, v) {
+  const f = ac.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1500; f.Q.value = 0.9;
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  [0, 0.011, 0.022].forEach((o) => { g.gain.setValueAtTime(0.55 * v, t + o); g.gain.exponentialRampToValueAtTime(0.05, t + o + 0.009); });
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+  noise(t, 0.25).connect(f).connect(g).connect(demo.comp);
+}
+function hat(t, v, d) {
+  const f = ac.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 7200;
+  const g = ac.createGain(); env(g, t, v, 0.001, d);
+  noise(t, d + 0.02).connect(f).connect(g).connect(demo.comp);
+}
+function bass(t, hz) {
+  const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = hz;
+  const f = ac.createBiquadFilter(); f.type = "lowpass"; f.Q.value = 6;
+  f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(140, t + 0.18);
+  const g = ac.createGain(); env(g, t, 0.32, 0.004, 0.2);
+  o.connect(f).connect(g).connect(demo.comp); o.start(t); o.stop(t + 0.26);
+}
+function pad(t, notes, dur) {
+  const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1100;
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.06, t + dur * 0.35);
+  g.gain.linearRampToValueAtTime(0.0001, t + dur * 1.02);
+  f.connect(g).connect(demo.comp);
+  notes.forEach((hz) => [-6, 6].forEach((c) => {
+    const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = hz; o.detune.value = c;
+    o.connect(f); o.start(t); o.stop(t + dur * 1.05);
+  }));
+}
+
+/* --- file + mic */
+function startFile(file) {
+  if (!file) return;
+  ensureAudio();
+  stopAll();
+  if (!mediaNode) { mediaNode = ac.createMediaElementSource(media); mediaNode.connect(bus); }
+  if (media.dataset.url) URL.revokeObjectURL(media.dataset.url);
+  media.dataset.url = URL.createObjectURL(file);
+  media.src = media.dataset.url;
+  media.loop = true;
+  media.play().then(() => { source = "file"; uiSource(file.name); })
+    .catch(() => toast("That file would not play in this browser."));
+  source = "file";
+  uiSource(file.name);
+}
+async function startMic() {
+  ensureAudio();
+  stopAll();
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) {
+    toast("Microphone blocked. Allow it in the browser to use this.");
+    uiSource(); return;
+  }
+  micNode = ac.createMediaStreamSource(micStream);
+  micNode.connect(analyser); // analyse only, never to the speakers (no feedback)
+  source = "mic";
+  uiSource("Microphone");
+}
+
+/* ---------------------------------------------------------------- signals */
+class Env {
+  constructor(attack, release) { this.a = attack; this.r = release; this.v = 0; }
+  step(x, dt) { const tc = x > this.v ? this.a : this.r; this.v += (x - this.v) * (1 - Math.exp(-dt / tc)); return this.v; }
+}
+// A hit = the fast follower jumping clear of the slow one, then a short lockout.
+class Onset {
+  constructor(thresh, gap) { this.fast = new Env(0.004, 0.05); this.slow = new Env(0.07, 0.28); this.th = thresh; this.gap = gap; this.last = -9; }
+  step(x, dt, now) {
+    const d = this.fast.step(x, dt) - this.slow.step(x, dt);
+    if (d > this.th && now - this.last > this.gap) { this.last = now; return Math.min(1, d * 3.2); }
+    return 0;
+  }
+}
+const raw = new Float32Array(BANDS), norm = new Float32Array(BANDS);
+const peaks = new Float32Array(BANDS).fill(0.003);
+const bandEnv = Array.from({ length: BANDS }, (_, k) => new Env(0.012, k < 2 ? 0.32 : 0.2));
+const specRaw = new Float32Array(SPEC), specOut = new Float32Array(SPEC);
+const specEnv = Array.from({ length: SPEC }, () => new Env(0.01, 0.18));
+const waveOut = new Float32Array(WAVE);
+let specPeak = 0.01, loudPeak = 0.01;
+const kickEnv = new Env(0.002, 0.16), loudEnv = new Env(0.05, 0.6);
+const onLow = new Onset(0.075, 0.13), onMid = new Onset(0.06, 0.1), onHigh = new Onset(0.05, 0.07);
+const S = { kick: 0, sub: 0, mids: 0, highs: 0, air: 0, energy: 0, loud: 0, onKick: 0, onMid: 0, onHigh: 0, centroid: 0.3, bands: norm, spec: specOut, wave: waveOut };
+
+function analyse(dt, now) {
+  const live = ac && source !== "none" && !(source === "file" && media.paused);
+  if (live) {
+    analyser.getFloatFrequencyData(fdb);
+    analyser.getFloatTimeDomainData(tdom);
+    for (let k = 0; k < BANDS; k++) {
+      let e = 0;
+      for (let i = bandRange[k][0]; i <= bandRange[k][1]; i++) { const a = Math.pow(10, fdb[i] / 20) || 0; e += a * a; }
+      raw[k] = Math.sqrt(e);
+    }
+    for (let j = 0; j < SPEC; j++) {
+      let m = 0;
+      for (let i = specRange[j][0]; i <= specRange[j][1]; i++) { const a = Math.pow(10, fdb[i] / 20) || 0; if (a > m) m = a; }
+      specRaw[j] = m;
+    }
+    const span = 1024, stride = span / WAVE, off = FFT_N - span;
+    for (let j = 0; j < WAVE; j++) {
+      let s = 0;
+      for (let i = 0; i < stride; i++) s += tdom[off + j * stride + i];
+      waveOut[j] = s / stride;
+    }
+  } else {
+    raw.fill(0); specRaw.fill(0); waveOut.fill(0);
+  }
+
+  // Each band against its own decaying peak, so quiet and loud tracks both drive the full range.
+  for (let k = 0; k < BANDS; k++) {
+    peaks[k] = Math.max(peaks[k] * Math.exp(-dt / 6), raw[k], 0.003);
+    norm[k] = bandEnv[k].step(Math.min(1, raw[k] / peaks[k]), dt);
+  }
+  let smax = 1e-4, cw = 0, cs = 0;
+  for (let j = 0; j < SPEC; j++) { smax = Math.max(smax, specRaw[j]); cw += specRaw[j] * j; cs += specRaw[j]; }
+  specPeak = Math.max(specPeak * Math.exp(-dt / 20), smax, 0.004);
+  for (let j = 0; j < SPEC; j++) {
+    const v = specEnv[j].step(specRaw[j], dt);
+    specOut[j] = clamp(1 + (20 * Math.log10(Math.max(v, 1e-6) / specPeak)) / 48, 0, 1); // 48 dB window
+  }
+  if (cs > 1e-4) S.centroid += ((cw / cs) / SPEC - S.centroid) * (1 - Math.exp(-dt / 0.8));
+
+  const kickIn = Math.min(1, (raw[0] + raw[1]) / (peaks[0] + peaks[1]));
+  const midIn = Math.min(1, (raw[3] + raw[4]) / (peaks[3] + peaks[4]));
+  const highIn = Math.min(1, (raw[6] + raw[7]) / (peaks[6] + peaks[7]));
+  const lr = raw[0] * 0.8 + raw[1] * 0.9 + (raw[2] + raw[3] + raw[4]) * 0.7 + (raw[5] + raw[6]) * 0.5 + raw[7] * 0.3;
+  loudPeak = Math.max(loudPeak * Math.exp(-dt / 30), lr, 0.006);
+
+  S.kickIn = kickIn;
+  S.kick = kickEnv.step(kickIn * kickIn, dt);
+  S.onKick = onLow.step(kickIn, dt, now);
+  S.onMid = onMid.step(midIn, dt, now);
+  S.onHigh = onHigh.step(highIn, dt, now);
+  S.loud = loudEnv.step(Math.min(1, lr / loudPeak), dt);
+  S.sub = norm[0];
+  S.mids = (norm[2] + norm[3] + norm[4]) / 3;
+  S.highs = (norm[5] + norm[6]) / 2;
+  S.air = norm[7];
+  S.energy = ((norm[0] * 1.4 + norm[1] * 1.2 + norm[3] + norm[5] + norm[7] * 0.6) / 5.2) * (0.35 + 0.65 * S.loud);
+  return S;
+}
+
+/* ------------------------------------------------------------------ WebGL */
+const canvas = $("gl");
+const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" });
+const HDR = !!(gl && gl.getExtension("EXT_color_buffer_float"));
+
+const VS = `#version 300 es
+out vec2 vUv;
+void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0; vUv = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }`;
+
+const HEAD = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform vec2 uRes; uniform float uTime, uPhase, uShock;
+uniform float uKick, uSub, uMids, uHighs, uAir, uEnergy;
+uniform vec4 uP, uQ;
+uniform float uSpec[${SPEC}]; uniform float uWave[${WAVE}];
+uniform vec3 uC0, uC1, uC2, uC3, uC4;
+#define PI 3.14159265
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+float h21(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec3 g3(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx) * 2. - 1.; }
+float gnoise(vec3 p){
+  vec3 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6. - 15.) + 10.);
+  float a = dot(g3(i), f),                         b = dot(g3(i + vec3(1,0,0)), f - vec3(1,0,0));
+  float c = dot(g3(i + vec3(0,1,0)), f - vec3(0,1,0)), d = dot(g3(i + vec3(1,1,0)), f - vec3(1,1,0));
+  float e = dot(g3(i + vec3(0,0,1)), f - vec3(0,0,1)), g = dot(g3(i + vec3(1,0,1)), f - vec3(1,0,1));
+  float h = dot(g3(i + vec3(0,1,1)), f - vec3(0,1,1)), k = dot(g3(i + 1.), f - 1.);
+  return mix(mix(mix(a, b, u.x), mix(c, d, u.x), u.y), mix(mix(e, g, u.x), mix(h, k, u.x), u.y), u.z) * 1.7;
+}
+float fbm(vec3 p){ float v = 0., a = .5; for (int i = 0; i < 4; i++){ v += a * gnoise(p); p = p * 2.02 + vec3(3.1, 7.7, 1.3); a *= .5; } return v; }
+vec2 sUv(){ return (gl_FragCoord.xy - .5 * uRes) / uRes.y; }
+`;
+
+/* ----------------------------------------------------------------- scenes
+   A scene: fragment shader body + update(signals, dt) returning its state.
+   trails = how much the Trails knob may smear it, bloom = glow weight. */
+const SCENES = [
+  {
+    name: "Smoke", trails: 0.75, bloom: 0.9,
+    frag: `void main(){
+      vec2 uv = sUv();
+      float t = uPhase;
+      float warp = 1.0 + uSub * 1.5 + uShock * 1.3;
+      vec3 P = vec3(uv * 1.7, t);
+      float q = fbm(P);
+      float r = fbm(P + vec3(q * warp, q * .8, .31));
+      float v = fbm(P + vec3(r * 1.8, r * 1.1, .17 + t * .4));
+      vec3 c = mix(uC0, uC1, smoothstep(-.7, .35, q));
+      c = mix(c, uC2, smoothstep(-.3, .6, r) * (.6 + .4 * uEnergy));
+      c = mix(c, uC3, smoothstep(.05, .75, v) * (.3 + .6 * uHighs));
+      c += uC4 * (uKick * .6 + uEnergy * .12) * smoothstep(.45, .95, v);
+      c *= 1. - .4 * smoothstep(.45, 1.25, length(uv));
+      o = vec4(c, 1.);
+    }`,
+    st: { phase: 0, shock: 0 },
+    update(s, dt) {
+      const st = this.st;
+      st.phase += dt * 0.07 * (1 + s.mids * 0.9);
+      if (s.onKick) { st.phase += 0.1 * s.onKick; st.shock = Math.min(1.4, st.shock + 0.9 * s.onKick); }
+      st.shock *= Math.exp(-dt * 2.4);
+      return { phase: st.phase, shock: st.shock };
+    },
+  },
+  {
+    name: "Tunnel", trails: 0.6, bloom: 1.1,
+    frag: `void main(){
+      vec2 uv = sUv() * rot(uP.y);
+      float r = length(uv) + 1e-3, a = atan(uv.y, uv.x);
+      float z = .4 / r + uPhase;
+      float m = abs(a / PI);
+      float sp = uSpec[int(clamp(m * 31., 0., 31.))];
+      float ring = fract(z * 1.4);
+      float line = smoothstep(.0, .025, ring) * smoothstep(.13, .03, ring);
+      float spokes = pow(.5 + .5 * cos(a * 10. + z * uP.x), 10.);
+      float depth = clamp(r * 1.7, 0., 1.);
+      vec3 c = mix(uC0, uC1, depth * .7);
+      c += uC2 * line * (.3 + .9 * sp) * depth;
+      c += uC3 * spokes * (.08 + .5 * uMids) * depth * depth;
+      c += uC3 * sp * depth * depth * .25 * smoothstep(.15, .6, ring);
+      c += uC4 * (uKick * .9) * line * depth;
+      c += uC3 * exp(-r * 10.) * (.25 + uEnergy);
+      o = vec4(c, 1.);
+    }`,
+    st: { phase: 0, twist: 3, roll: 0, rollV: 0 },
+    update(s, dt) {
+      const st = this.st;
+      st.phase += dt * (0.35 + s.energy * 1.1);
+      if (s.onKick) { st.phase += 0.12 * s.onKick; st.rollV += (Math.random() < 0.5 ? -1 : 1) * 0.9 * s.onKick; }
+      st.rollV *= Math.exp(-dt * 2); st.roll += st.rollV * dt;
+      st.twist += ((2 + s.centroid * 10) - st.twist) * (1 - Math.exp(-dt / 2));
+      return { phase: st.phase, p: [st.twist, st.roll, 0, 0] };
+    },
+  },
+  {
+    name: "Plate", trails: 0.35, bloom: 0.6,
+    frag: `float ch(vec2 p, float n, float m){ return cos(n * PI * p.x) * cos(m * PI * p.y) - cos(m * PI * p.x) * cos(n * PI * p.y); }
+    void main(){
+      vec2 uv = sUv() * 2.2;
+      float box = max(abs(uv.x), abs(uv.y));
+      vec2 p = uv * .5 + .5;
+      p += (vec2(h21(gl_FragCoord.xy + uTime), h21(gl_FragCoord.yx - uTime)) - .5) * uHighs * .006;
+      float f = mix(ch(p, uP.x, uP.y), ch(p, uP.z, uP.w), uQ.x);
+      float amp = .55 + uSub * .9 + uShock;
+      float node = exp(-abs(f) * 10. / amp);
+      float grainSize = max(1., uRes.y / 520.);
+      float g = h21(floor(gl_FragCoord.xy / grainSize));
+      float sand = smoothstep(.45, .95, node + (g - .5) * .55);
+      vec3 plate = mix(uC1, uC0, smoothstep(.0, 1.1, length(uv)));
+      vec3 c = mix(plate, uC3, sand * .92);
+      c += uC4 * sand * uKick * .4;
+      c += uC2 * exp(-abs(f) * 2.5) * .12 * (.3 + uEnergy);
+      float edge = smoothstep(1.0, 1.006, box);
+      c = mix(c, uC0 * .6, edge);
+      c += uC2 * .35 * smoothstep(.012, .0, abs(box - 1.003)) * (.3 + uKick);
+      o = vec4(c, 1.);
+    }`,
+    st: { a: [3, 5], b: [3, 5], mix: 1, since: 0, shock: 0 },
+    update(s, dt) {
+      const st = this.st;
+      st.since += dt;
+      if (st.mix < 1) st.mix = Math.min(1, st.mix + dt / 0.55);
+      const want = (s.onKick && st.since > 1.4) || st.since > 7;
+      if (want && st.mix >= 1) {
+        // Higher, brighter music picks denser modes.
+        const base = 1 + Math.round(s.centroid * 7);
+        let n = clamp(base + Math.floor(Math.random() * 3), 1, 10), m = clamp(n + 1 + Math.floor(Math.random() * 4), 2, 13);
+        if (Math.random() < 0.5) [n, m] = [m, n];
+        st.a = st.b; st.b = [n, m]; st.mix = 0; st.since = 0;
+      }
+      if (s.onKick) st.shock = Math.min(1, st.shock + 0.6 * s.onKick);
+      st.shock *= Math.exp(-dt * 5);
+      const e = st.mix * st.mix * (3 - 2 * st.mix);
+      return { shock: st.shock, p: [st.a[0], st.a[1], st.b[0], st.b[1]], q: [e, 0, 0, 0] };
+    },
+  },
+  {
+    name: "Folds", trails: 0.85, bloom: 0.7,
+    frag: `void main(){
+      vec2 uv = sUv();
+      vec2 p = uv * (1.3 - .25 * uKick) * rot(uPhase * .25);
+      float px = 1.3 / uRes.y;
+      float sc = 1., trap = 1e3, glow = 0.;
+      for (int i = 0; i < 9; i++){
+        p = abs(p) - vec2(.5 + .16 * sin(uP.x), .28 + .12 * uSub);
+        p *= rot(uP.y + float(i) * .19 + uPhase * .1);
+        p *= 1.3; sc *= 1.3;
+        float d = abs(p.x) / sc;
+        trap = min(trap, d);
+        glow += exp(-length(p) * 2.) / float(i + 2);
+      }
+      float line = exp(-trap / (1.6 * px));
+      float halo = exp(-trap * 40.);
+      vec3 c = uC0 + uC1 * glow * .22;
+      c += uC2 * halo * halo * (.18 + .4 * uMids);
+      c += uC3 * line * (.45 + .8 * uHighs);
+      c += uC4 * line * uKick * .9;
+      c *= 1. - .35 * smoothstep(.5, 1.3, length(uv));
+      o = vec4(c, 1.);
+    }`,
+    st: { phase: 0, fold: 0, foldV: 0.15, turn: 0.4, turnT: 0.4 },
+    update(s, dt) {
+      const st = this.st;
+      st.phase += dt * (0.25 + s.mids * 0.6);
+      st.fold += dt * (st.foldV + s.energy * 0.5);
+      if (s.onKick) st.turnT += (Math.random() - 0.5) * 0.9 * s.onKick;
+      if (s.onMid) st.fold += 0.12 * s.onMid;
+      st.turn += (st.turnT - st.turn) * (1 - Math.exp(-dt * 5));
+      return { phase: st.phase, p: [st.fold, st.turn, 0, 0] };
+    },
+  },
+  {
+    name: "Scope", trails: 0.5, bloom: 0.8,
+    frag: `void main(){
+      vec2 uv = sUv();
+      float r = length(uv), a = atan(uv.y, uv.x);
+      float m = abs(a / PI);
+      float fb = m * ${SPEC}.;
+      int b = int(min(fb, ${SPEC - 1}.));
+      float cell = fract(fb);
+      float sp = uSpec[b];
+      float r0 = .27;
+      float len = .015 + sp * .3;
+      float inBar = step(r0, r) * step(r, r0 + len) * smoothstep(.1, .2, cell) * smoothstep(.9, .8, cell);
+      float seg = step(.35, fract((r - r0) * 70.));
+      float hgt = clamp((r - r0) / .3, 0., 1.);
+      vec3 c = uC0 + uC1 * .5 * smoothstep(.75, .0, r);
+      c += mix(uC2, uC3, hgt) * inBar * seg;
+      c += uC4 * inBar * smoothstep(len - .02, len, r - r0) * .9;
+      float w = uWave[int(clamp(m * ${WAVE - 1}., 0., ${WAVE - 1}.))];
+      float ring = .2 + w * .1 * (1. + uEnergy);
+      float px = 1. / uRes.y;
+      c += uC3 * exp(-abs(r - ring) / (1.4 * px)) * .9;
+      c += uC2 * exp(-abs(r - ring) * 40.) * .25;
+      float kr = .6 + uQ.x * .5;
+      c += uC4 * exp(-abs(r - kr) / (2. * px)) * (1. - uQ.x) * uQ.y;
+      c += uC4 * exp(-r * 18.) * (.15 + uKick);
+      o = vec4(c, 1.);
+    }`,
+    st: { ring: 1, hit: 0 },
+    update(s, dt) {
+      const st = this.st;
+      if (s.onKick) { st.ring = 0; st.hit = s.onKick; }
+      st.ring = Math.min(1, st.ring + dt * 1.6);
+      return { q: [st.ring, st.hit, 0, 0] };
+    },
+  },
+];
+
+const PALETTES = [
+  { name: "Ember",  c: ["#0a0c0f", "#2a1410", "#8c3b22", "#e8a33d", "#fff1d6"] },
+  { name: "Tide",   c: ["#04080d", "#0d2a3a", "#1f6f78", "#7fd1c3", "#e9fff8"] },
+  { name: "Orchid", c: ["#0b0710", "#2b1238", "#7a2e6e", "#e0679a", "#ffe3ef"] },
+  { name: "Moss",   c: ["#080a07", "#1b2616", "#4f6b3a", "#c9d27a", "#f7f5dc"] },
+  { name: "Chrome", c: ["#0b0b0c", "#24262a", "#626873", "#c9ced6", "#ffffff"] },
+  { name: "Signal", c: ["#0a0a0a", "#2a0b0b", "#c8513b", "#ece6da", "#ffffff"] },
+];
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+
+/* --- post shaders */
+const FEEDBACK = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform sampler2D uCur, uPrev; uniform float uPersist, uZoom, uRot;
+void main(){
+  vec2 c = vUv - .5; float s = sin(uRot), k = cos(uRot);
+  c = mat2(k, -s, s, k) * c / uZoom;
+  vec3 prev = texture(uPrev, c + .5).rgb * uPersist;
+  vec3 cur = texture(uCur, vUv).rgb;
+  o = vec4(max(cur, prev), 1.);
+}`;
+const BRIGHT = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform sampler2D uT; uniform float uTh;
+void main(){ vec3 c = texture(uT, vUv).rgb; float l = dot(c, vec3(.2126, .7152, .0722)); o = vec4(c * smoothstep(uTh, uTh + .35, l), 1.); }`;
+const BLUR = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform sampler2D uT; uniform vec2 uDir;
+void main(){
+  vec3 c = texture(uT, vUv).rgb * .227027;
+  c += (texture(uT, vUv + uDir * 1.3846).rgb + texture(uT, vUv - uDir * 1.3846).rgb) * .316216;
+  c += (texture(uT, vUv + uDir * 3.2308).rgb + texture(uT, vUv - uDir * 3.2308).rgb) * .070270;
+  o = vec4(c, 1.);
+}`;
+const FINISH = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform sampler2D uFb, uB1, uB2; uniform float uGlow, uExposure, uFlash, uTime; uniform vec3 uFlashC; uniform vec2 uRes;
+float h21(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec3 soft(vec3 c){ vec3 k = max(c - .78, 0.); return min(c, .78) + .22 * (1. - exp(-k / .22)); }
+void main(){
+  vec3 c = texture(uFb, vUv).rgb;
+  c += (texture(uB1, vUv).rgb * .7 + texture(uB2, vUv).rgb * 1.1) * uGlow;
+  c *= uExposure;
+  c += uFlashC * uFlash;
+  c = soft(c);
+  vec2 v = vUv - .5; c *= 1. - .25 * dot(v, v) * 2.;
+  c += (h21(gl_FragCoord.xy + fract(uTime) * 97.) - .5) / 255. * 2.;
+  o = vec4(c, 1.);
+}`;
+
+function compile(type, src) {
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src); gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh) + "\n" + src.split("\n").map((l, i) => i + 1 + ": " + l).join("\n"));
+  return sh;
+}
+function program(fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const locs = new Map();
+  return { p, u(name) { if (!locs.has(name)) locs.set(name, gl.getUniformLocation(p, name)); return locs.get(name); } };
+}
+function target(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  if (HDR) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fbo, w, h };
+}
+function freeTarget(t) { if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo); } }
+
+let progs = null, sceneProgs = [];
+let rt = {}, W = 0, H = 0, renderScale = 1;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(2, Math.round(canvas.clientWidth * dpr * renderScale));
+  const h = Math.max(2, Math.round(canvas.clientHeight * dpr * renderScale));
+  if (w === W && h === H) return;
+  W = w; H = h; canvas.width = w; canvas.height = h;
+  Object.values(rt).forEach((t) => Array.isArray(t) ? t.forEach(freeTarget) : freeTarget(t));
+  const hw = Math.max(2, w >> 1), hh = Math.max(2, h >> 1), qw = Math.max(2, w >> 2), qh = Math.max(2, h >> 2);
+  rt = { scene: target(w, h), fb: [target(w, h), target(w, h)], b1: target(hw, hh), b1t: target(hw, hh), b2: target(qw, qh), b2t: target(qw, qh) };
+}
+function draw(prog, t, setup) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fbo : null);
+  gl.viewport(0, 0, t ? t.w : W, t ? t.h : H);
+  gl.useProgram(prog.p);
+  setup(prog);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+function bind(prog, name, unit, t) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.uniform1i(prog.u(name), unit); }
+function blur(src, tmp, spread) {
+  draw(progs.blur, tmp, (p) => { bind(p, "uT", 0, src); gl.uniform2f(p.u("uDir"), spread / src.w, 0); });
+  draw(progs.blur, src, (p) => { bind(p, "uT", 0, tmp); gl.uniform2f(p.u("uDir"), 0, spread / src.h); });
+}
+
+/* ------------------------------------------------------------------ state */
+const knobs = [
+  { id: "drive", label: "Drive", v: 0.5, help: "How hard the music pushes the picture" },
+  { id: "glow", label: "Glow", v: REDUCED ? 0.2 : 0.5, help: "Bloom and beat flash" },
+  { id: "trails", label: "Trails", v: REDUCED ? 0 : 0.45, help: "How long light lingers" },
+  { id: "bright", label: "Bright", v: 0.5, help: "Exposure" },
+];
+const K = Object.fromEntries(knobs.map((k) => [k.id, k]));
+let cur = 0, pal = 0, palFrom = PALETTES[0].c.map(hex), palNow = palFrom.map((c) => c.slice()), palT = 1;
+let fbi = 0, flash = 0, switchT = 9, last = performance.now() / 1000, frameEma = 16, scaleCheck = 0;
+
+function setScene(i) {
+  cur = (i + SCENES.length) % SCENES.length; switchT = 0;
+  document.querySelectorAll("#scenes .chip").forEach((b, j) => b.setAttribute("aria-checked", String(j === cur)));
+  toast(SCENES[cur].name);
+}
+function setPalette(i) {
+  palFrom = palNow.map((c) => c.slice()); pal = (i + PALETTES.length) % PALETTES.length; palT = 0;
+  document.querySelectorAll("#pals .sw").forEach((b, j) => b.setAttribute("aria-checked", String(j === pal)));
+}
+
+function frame(nowMs) {
+  requestAnimationFrame(frame);
+  const now = nowMs / 1000, dt = clamp(now - last, 0.001, 0.05); last = now;
+
+  // Adaptive resolution: hold ~60 fps on weaker GPUs.
+  frameEma += (dt * 1000 - frameEma) * 0.05; scaleCheck += dt;
+  if (scaleCheck > 1.5) {
+    scaleCheck = 0;
+    if (frameEma > 21 && renderScale > 0.5) renderScale = Math.max(0.5, renderScale - 0.1);
+    else if (frameEma < 15 && renderScale < 1) renderScale = Math.min(1, renderScale + 0.1);
+  }
+  resize();
+
+  const s = analyse(dt, now);
+  // Drive scales the reaction, not the measurement.
+  const g = 0.3 + 1.4 * K.drive.v;
+  const d = { ...s, kick: Math.min(1.2, s.kick * g), sub: Math.min(1.2, s.sub * g), mids: Math.min(1.2, s.mids * g),
+              highs: Math.min(1.2, s.highs * g), air: Math.min(1.2, s.air * g), energy: Math.min(1.2, s.energy * g),
+              onKick: Math.min(1, s.onKick * g), onMid: Math.min(1, s.onMid * g), onHigh: Math.min(1, s.onHigh * g) };
+  meters(s);
+
+  const sc = SCENES[cur], st = sc.update(d, dt) || {};
+  if (palT < 1) {
+    palT = Math.min(1, palT + dt / 0.8);
+    const to = PALETTES[pal].c.map(hex), e = palT * palT * (3 - 2 * palT);
+    palNow = palFrom.map((c, i) => c.map((x, j) => x + (to[i][j] - x) * e));
+  }
+
+  // 1. scene
+  const sp = sceneProgs[cur];
+  draw(sp, rt.scene, (p) => {
+    gl.uniform2f(p.u("uRes"), rt.scene.w, rt.scene.h);
+    gl.uniform1f(p.u("uTime"), now % 1000);
+    gl.uniform1f(p.u("uPhase"), st.phase || 0);
+    gl.uniform1f(p.u("uShock"), st.shock || 0);
+    gl.uniform1f(p.u("uKick"), d.kick); gl.uniform1f(p.u("uSub"), d.sub);
+    gl.uniform1f(p.u("uMids"), d.mids); gl.uniform1f(p.u("uHighs"), d.highs);
+    gl.uniform1f(p.u("uAir"), d.air); gl.uniform1f(p.u("uEnergy"), d.energy);
+    gl.uniform4fv(p.u("uP"), st.p || [0, 0, 0, 0]);
+    gl.uniform4fv(p.u("uQ"), st.q || [0, 0, 0, 0]);
+    gl.uniform1fv(p.u("uSpec"), s.spec);
+    gl.uniform1fv(p.u("uWave"), s.wave);
+    ["uC0", "uC1", "uC2", "uC3", "uC4"].forEach((n, i) => gl.uniform3fv(p.u(n), palNow[i]));
+  });
+
+  // 2. trails (feedback); a scene change dissolves through it
+  switchT += dt;
+  let persist = K.trails.v * sc.trails * 0.93;
+  if (switchT < 0.9) persist = Math.max(persist, 0.94 * (1 - switchT / 0.9));
+  const prev = rt.fb[fbi], next = rt.fb[1 - fbi]; fbi = 1 - fbi;
+  draw(progs.feedback, next, (p) => {
+    bind(p, "uCur", 0, rt.scene); bind(p, "uPrev", 1, prev);
+    gl.uniform1f(p.u("uPersist"), persist);
+    gl.uniform1f(p.u("uZoom"), 1.004 + 0.012 * d.kick);
+    gl.uniform1f(p.u("uRot"), 0.003 * Math.sin(now * 0.31));
+  });
+
+  // 3. bloom at half and quarter resolution
+  const heat = K.glow.v;
+  draw(progs.bright, rt.b1, (p) => { bind(p, "uT", 0, next); gl.uniform1f(p.u("uTh"), 0.62 - 0.25 * heat); });
+  blur(rt.b1, rt.b1t, 1);
+  draw(progs.blur, rt.b2, (p) => { bind(p, "uT", 0, rt.b1); gl.uniform2f(p.u("uDir"), 0, 0); });
+  blur(rt.b2, rt.b2t, 1.5); blur(rt.b2, rt.b2t, 2.5);
+
+  // 4. finish to screen
+  flash = Math.max(flash * Math.exp(-dt * 10), REDUCED ? 0 : d.onKick * heat * 0.16);
+  draw(progs.finish, null, (p) => {
+    bind(p, "uFb", 0, next); bind(p, "uB1", 1, rt.b1); bind(p, "uB2", 2, rt.b2);
+    gl.uniform1f(p.u("uGlow"), (0.15 + 1.5 * heat) * sc.bloom * (1 + d.kick * heat * 0.8));
+    gl.uniform1f(p.u("uExposure"), 0.55 + 0.9 * K.bright.v);
+    gl.uniform1f(p.u("uFlash"), flash);
+    gl.uniform3fv(p.u("uFlashC"), palNow[4]);
+    gl.uniform1f(p.u("uTime"), now);
+    gl.uniform2f(p.u("uRes"), W, H);
+  });
+}
+
+/* --------------------------------------------------------------------- UI */
+const meterBars = [];
+(function buildUI() {
+  const m = $("meters");
+  for (let k = 0; k < BANDS; k++) { const i = document.createElement("i"); m.appendChild(i); meterBars.push(i); }
+  const kd = document.createElement("b"); kd.id = "kickDot"; m.appendChild(kd);
+
+  const sEl = $("scenes");
+  SCENES.forEach((sc, i) => {
+    const b = document.createElement("button");
+    b.className = "chip"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(i === 0));
+    b.innerHTML = `<kbd>${i + 1}</kbd>${sc.name}`;
+    b.onclick = () => setScene(i);
+    sEl.appendChild(b);
+  });
+  const pEl = $("pals");
+  PALETTES.forEach((p, i) => {
+    const b = document.createElement("button");
+    b.className = "sw"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(i === 0));
+    b.setAttribute("aria-label", p.name + " palette"); b.title = p.name;
+    b.innerHTML = `<span style="background:conic-gradient(${p.c[1]} 0 25%,${p.c[2]} 0 50%,${p.c[3]} 0 75%,${p.c[4]} 0)"></span>`;
+    b.onclick = () => setPalette(i);
+    pEl.appendChild(b);
+  });
+  const kEl = $("knobs");
+  knobs.forEach((k) => {
+    const w = document.createElement("div"); w.className = "knob";
+    w.innerHTML = `<label for="k_${k.id}" title="${k.help}"><span>${k.label}</span><span id="kv_${k.id}">${Math.round(k.v * 100)}</span></label>
+      <input type="range" id="k_${k.id}" min="0" max="100" value="${Math.round(k.v * 100)}">`;
+    kEl.appendChild(w);
+    w.querySelector("input").addEventListener("input", (e) => { k.v = e.target.value / 100; $("kv_" + k.id).textContent = e.target.value; });
+  });
+})();
+
+let kickShow = 0;
+function meters(s) {
+  for (let k = 0; k < BANDS; k++) meterBars[k].style.transform = `scaleY(${Math.max(0.04, s.bands[k]).toFixed(3)})`;
+  kickShow = Math.max(kickShow * 0.88, s.onKick ? 1 : 0);
+  $("kickDot").style.opacity = (0.15 + 0.85 * kickShow).toFixed(2);
+}
+
+let toastT = 0;
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1400);
+}
+
+function uiSource(name) {
+  const labels = { none: "No source", demo: "Demo loop · 122 bpm", mic: "Microphone" };
+  $("srcName").textContent = source === "file" ? name || "Track" : labels[source];
+  $("demoBtn").setAttribute("aria-pressed", String(source === "demo"));
+  $("micBtn").setAttribute("aria-pressed", String(source === "mic"));
+  $("playBtn").disabled = source === "none" && !media.src;
+  const playing = source === "demo" || source === "mic" || (source === "file" && !media.paused);
+  $("playIcon").innerHTML = playing ? '<path d="M6 4.5h4v15H6zM14 4.5h4v15h-4z"/>' : '<path d="M7 4.5v15l13-7.5z"/>';
+  $("playBtn").setAttribute("aria-label", playing ? "Pause" : "Play");
+  $("start").hidden = source !== "none" || !!media.src;
+  nudge();
+}
+function togglePlay() {
+  if (source === "demo" || source === "mic") { stopAll(); }
+  else if (source === "file") { media.paused ? media.play() : media.pause(); }
+  else if (media.src) { ensureAudio(); source = "file"; media.play(); }
+  else { startDemo(); }
+  setTimeout(() => uiSource(media.src ? decodeURIComponent((media.dataset.name || "Track")) : undefined), 30);
+}
+media.addEventListener("play", () => uiSource(media.dataset.name));
+media.addEventListener("pause", () => uiSource(media.dataset.name));
+
+function pickFile() { $("file").click(); }
+$("file").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) { media.dataset.name = f.name; startFile(f); } e.target.value = ""; });
+$("demoBig").onclick = $("demoBtn").onclick = () => { if (source === "demo") stopAll(); else startDemo(); uiSource(); };
+$("fileBig").onclick = $("fileBtn").onclick = pickFile;
+$("micBig").onclick = $("micBtn").onclick = () => { if (source === "mic") { stopAll(); uiSource(); } else startMic(); };
+$("playBtn").onclick = togglePlay;
+$("fsBtn").onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); };
+
+addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag"); });
+addEventListener("dragleave", () => document.body.classList.remove("drag"));
+addEventListener("drop", (e) => {
+  e.preventDefault(); document.body.classList.remove("drag");
+  const f = e.dataTransfer.files[0];
+  if (f) { media.dataset.name = f.name; startFile(f); }
+});
+
+addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" && e.target.type !== "range") return;
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= SCENES.length) setScene(n - 1);
+  else if (e.key === "ArrowRight" && e.target.type !== "range") setScene(cur + 1);
+  else if (e.key === "ArrowLeft" && e.target.type !== "range") setScene(cur - 1);
+  else if (e.key === " " && e.target === document.body) { e.preventDefault(); togglePlay(); }
+  else if (e.key === "p" || e.key === "P") setPalette(pal + 1);
+  else if (e.key === "f" || e.key === "F") $("fsBtn").click();
+  else if (e.key === "h" || e.key === "H") document.body.classList.toggle("idle");
+  else return;
+  nudge();
+});
+
+// Hide the controls while it plays and nobody is touching anything.
+let idleT = 0;
+function nudge() {
+  document.body.classList.remove("idle");
+  clearTimeout(idleT);
+  idleT = setTimeout(() => {
+    if (source !== "none" && !$("deck").matches(":hover") && !$("deck").contains(document.activeElement)) document.body.classList.add("idle");
+  }, 3500);
+}
+["pointermove", "pointerdown", "touchstart"].forEach((ev) => addEventListener(ev, nudge, { passive: true }));
+
+/* ------------------------------------------------------------------- boot */
+if (!gl) {
+  $("startTitle").textContent = "This browser can't draw the visuals.";
+  $("startText").textContent = "Audiovisor Scenes needs WebGL 2. Try a current Chrome, Safari, Firefox or Edge with hardware acceleration on.";
+  document.querySelector(".start .row").hidden = true;
+} else {
+  try {
+    progs = { feedback: program(FEEDBACK), bright: program(BRIGHT), blur: program(BLUR), finish: program(FINISH) };
+    sceneProgs = SCENES.map((s) => program(HEAD + s.frag));
+    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); location.reload(); });
+    requestAnimationFrame(frame);
+  } catch (err) {
+    console.error(err);
+    $("startTitle").textContent = "The visuals failed to start.";
+    $("startText").textContent = String(err.message).split("\n")[0];
+  }
+}
+window.__visor = { S, setScene, setPalette, startDemo, SCENES }; // handy for testing
+</script>
+</body>
+</html>
