@@ -202,10 +202,10 @@ let source = "none"; // none | demo | file | mic
 const media = $("media");
 
 const FFT_N = 2048;
-const BANDS = 8, SPEC = 32, WAVE = 64;
+const BANDS = 8, SPEC = 64, WAVE = 128, SPEC_FFT = 8192;
 const BAND_EDGES = [40, 80, 160, 320, 640, 1280, 2560, 5120, 16000];
 let bandRange = [], specRange = [];
-let fdb, tdom;
+let fdb, tdom, sdb, specAnalyser = null;
 
 function ensureAudio() {
   if (!ac) {
@@ -221,6 +221,12 @@ function ensureAudio() {
     bus.connect(tap);
     bus.connect(monitorGain).connect(ac.destination);
     tap.connect(analyser);
+    // A second, long analyser just for the drawn spectrum: ~6 Hz bins resolve the low end.
+    specAnalyser = ac.createAnalyser();
+    specAnalyser.fftSize = SPEC_FFT;
+    specAnalyser.smoothingTimeConstant = 0;
+    tap.connect(specAnalyser);
+    sdb = new Float32Array(SPEC_FFT / 2);
     fdb = new Float32Array(FFT_N / 2);
     tdom = new Float32Array(FFT_N);
     const binHz = ac.sampleRate / FFT_N, top = FFT_N / 2 - 1;
@@ -231,10 +237,11 @@ function ensureAudio() {
       bandRange.push([lo, hi]);
     }
     specRange = [];
-    const f0 = 40, f1 = 16000, r = Math.pow(f1 / f0, 1 / SPEC);
+    const sHz = ac.sampleRate / SPEC_FFT, sTop = SPEC_FFT / 2 - 1;
+    const f0 = 35, f1 = 16000, r = Math.pow(f1 / f0, 1 / SPEC);
     for (let j = 0; j < SPEC; j++) {
-      const lo = clamp(Math.round((f0 * Math.pow(r, j)) / binHz), 1, top);
-      const hi = clamp(Math.round((f0 * Math.pow(r, j + 1)) / binHz), lo, top);
+      const lo = clamp(Math.round((f0 * Math.pow(r, j)) / sHz), 1, sTop);
+      const hi = clamp(Math.round((f0 * Math.pow(r, j + 1)) / sHz), lo, sTop);
       specRange.push([lo, hi]);
     }
   }
@@ -386,7 +393,7 @@ class Onset {
 const raw = new Float32Array(BANDS), norm = new Float32Array(BANDS);
 const peaks = new Float32Array(BANDS).fill(0.003);
 const bandEnv = Array.from({ length: BANDS }, (_, k) => new Env(0.012, k < 2 ? 0.32 : 0.2));
-const specRaw = new Float32Array(SPEC), specOut = new Float32Array(SPEC);
+const specRaw = new Float32Array(SPEC), specOut = new Float32Array(SPEC), specHold = new Float32Array(SPEC);
 const specEnv = Array.from({ length: SPEC }, () => new Env(0.01, 0.18));
 const waveOut = new Float32Array(WAVE);
 let specPeak = 0.01, loudPeak = 0.01;
@@ -395,7 +402,7 @@ const onLow = new Onset(0.075, 0.13), onMid = new Onset(0.06, 0.1), onHigh = new
 const S = {
   kick: 0, sub: 0, mids: 0, highs: 0, air: 0, energy: 0, loud: 0, onKick: 0, onMid: 0, onHigh: 0, centroid: 0.3,
   bpm: 0, beat: 0, beatN: 0, onBeat: 0, onBar: 0, onPhrase: 0, drop: 0, calm: 0,
-  bands: norm, spec: specOut, wave: waveOut,
+  bands: norm, spec: specOut, hold: specHold, wave: waveOut,
 };
 
 /* --- tempo: BPM from inter-onset intervals, then a beat clock that locks to the kicks */
@@ -479,9 +486,10 @@ function analyse(dt, now) {
       for (let i = bandRange[k][0]; i <= bandRange[k][1]; i++) { const a = Math.pow(10, fdb[i] / 20) || 0; e += a * a; }
       raw[k] = Math.sqrt(e);
     }
+    specAnalyser.getFloatFrequencyData(sdb);
     for (let j = 0; j < SPEC; j++) {
       let m = 0;
-      for (let i = specRange[j][0]; i <= specRange[j][1]; i++) { const a = Math.pow(10, fdb[i] / 20) || 0; if (a > m) m = a; }
+      for (let i = specRange[j][0]; i <= specRange[j][1]; i++) { const a = Math.pow(10, sdb[i] / 20) || 0; if (a > m) m = a; }
       specRaw[j] = m;
     }
     const span = 1024, stride = span / WAVE, off = FFT_N - span;
@@ -505,6 +513,7 @@ function analyse(dt, now) {
   for (let j = 0; j < SPEC; j++) {
     const v = specEnv[j].step(specRaw[j], dt);
     specOut[j] = clamp(1 + (20 * Math.log10(Math.max(v, 1e-6) / specPeak)) / 48, 0, 1); // 48 dB window
+    specHold[j] = Math.max(specOut[j], specHold[j] - dt * 0.22); // peak caps fall slowly
   }
   if (cs > 1e-4) S.centroid += ((cw / cs) / SPEC - S.centroid) * (1 - Math.exp(-dt / 0.8));
 
@@ -541,6 +550,24 @@ function analyse(dt, now) {
 const canvas = $("gl");
 const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" });
 const HDR = !!(gl && gl.getExtension("EXT_color_buffer_float"));
+// Spectrum, peak hold and waveform go to the shaders as a small float texture (too many floats for uniforms).
+const DATA_W = 128, DATA_H = 4, dataBuf = new Float32Array(DATA_W * DATA_H);
+let dataTarget = null;
+function initData() {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, DATA_W, DATA_H, 0, gl.RED, gl.FLOAT, dataBuf);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  dataTarget = { tex };
+}
+function uploadData(s) {
+  dataBuf.set(s.spec, 0); dataBuf.set(s.hold, DATA_W); dataBuf.set(s.wave, DATA_W * 2);
+  gl.bindTexture(gl.TEXTURE_2D, dataTarget.tex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, DATA_W, DATA_H, gl.RED, gl.FLOAT, dataBuf);
+}
 
 const VS = `#version 300 es
 out vec2 vUv;
@@ -552,7 +579,7 @@ in vec2 vUv; out vec4 o;
 uniform vec2 uRes; uniform float uTime, uPhase, uShock, uBeat;
 uniform float uKick, uSub, uMids, uHighs, uAir, uEnergy;
 uniform vec4 uP, uQ;
-uniform float uSpec[${SPEC}]; uniform float uWave[${WAVE}];
+uniform sampler2D uData; // row 0: spectrum, row 1: peak hold, row 2: waveform
 uniform vec3 uC0, uC1, uC2, uC3, uC4;
 #define PI 3.14159265
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
@@ -568,7 +595,11 @@ float gnoise(vec3 p){
 }
 float fbm(vec3 p){ float v = 0., a = .5; for (int i = 0; i < 4; i++){ v += a * gnoise(p); p = p * 2.02 + vec3(3.1, 7.7, 1.3); a *= .5; } return v; }
 vec2 sUv(){ return (gl_FragCoord.xy - .5 * uRes) / uRes.y; }
-float spec(float x){ x = clamp(x, 0., 1.) * ${SPEC - 1}.; int i = int(x); return mix(uSpec[i], uSpec[min(i + 1, ${SPEC - 1})], fract(x)); }
+float spec(float x){ return texture(uData, vec2((clamp(x, 0., 1.) * ${SPEC - 1}. + .5) / ${DATA_W}., .125)).r; }
+float hold(float x){ return texture(uData, vec2((clamp(x, 0., 1.) * ${SPEC - 1}. + .5) / ${DATA_W}., .375)).r; }
+float wave(float x){ return texture(uData, vec2((clamp(x, 0., 1.) * ${WAVE - 1}. + .5) / ${DATA_W}., .625)).r; }
+float specAt(int i){ return texelFetch(uData, ivec2(i, 0), 0).r; }
+float holdAt(int i){ return texelFetch(uData, ivec2(i, 1), 0).r; }
 `;
 
 /* ----------------------------------------------------------------- scenes
@@ -577,19 +608,33 @@ float spec(float x){ x = clamp(x, 0., 1.) * ${SPEC - 1}.; int i = int(x); return
    scale = internal resolution (raymarched scenes draw smaller and upscale). */
 const SCENES = [
   {
-    name: "Smoke", trails: 0.75, bloom: 0.9, scale: 1,
-    frag: `void main(){
+    // Domain-warped noise, lit as a relief surface, with marbled contour lines.
+    name: "Smoke", trails: 0.7, bloom: 0.9, scale: 1,
+    frag: `float fbm6(vec3 p){ float v = 0., a = .5; for (int i = 0; i < 6; i++){ v += a * gnoise(p); p = p * 2.03 + vec3(3.1, 7.7, 1.3); a *= .5; } return v; }
+    void main(){
       vec2 uv = sUv();
       float t = uPhase;
       float warp = 1.0 + uSub * 1.5 + uShock * 1.3;
       vec3 P = vec3(uv * 1.7, t);
       float q = fbm(P);
       float r = fbm(P + vec3(q * warp, q * .8, .31));
-      float v = fbm(P + vec3(r * 1.8, r * 1.1, .17 + t * .4));
+      float v = fbm6(P * 1.1 + vec3(r * 1.8, r * 1.1, .17 + t * .4));
+      // relief: treat the field as a height map and light it
+      vec2 g = vec2(dFdx(v), dFdy(v)) * uRes.y * .05;
+      vec3 n = normalize(vec3(-g, 1.));
+      vec3 L = normalize(vec3(-.45, .55, .7));
+      float dif = clamp(dot(n, L), 0., 1.);
+      float spc = pow(max(dot(reflect(-L, n), vec3(0., 0., 1.)), 0.), 28.);
       vec3 c = mix(uC0, uC1, smoothstep(-.7, .35, q));
       c = mix(c, uC2, smoothstep(-.1, .7, r) * (.45 + .4 * uEnergy));
       c = mix(c, uC3, smoothstep(.25, .85, v) * (.3 + .6 * uHighs));
+      c *= .62 + .7 * dif;
+      c += uC4 * spc * (.1 + .45 * uHighs) * smoothstep(-.1, .6, r);
+      float iso = abs(fract(v * 7. + t * .6) - .5);
+      float aa = fwidth(v * 7.) + 1e-4;
+      c += uC3 * (1. - smoothstep(0., aa * 1.5, iso - .01)) * (.05 + .14 * uMids) * smoothstep(-.2, .5, r);
       c += uC4 * (uKick * .6 + uEnergy * .12) * smoothstep(.45, .95, v);
+      c = pow(c, vec3(1.1)) * 1.35; // more contrast in the relief
       c *= 1. - .4 * smoothstep(.45, 1.25, length(uv));
       o = vec4(c, 1.);
     }`,
@@ -604,59 +649,110 @@ const SCENES = [
     },
   },
   {
-    // Raymarched liquid sphere: a displaced SDF lit with diffuse, specular,
-    // fresnel rim and ambient occlusion. Latitude follows the spectrum.
-    name: "Orb", trails: 0.4, bloom: 1.0, scale: 0.75,
+    // Raymarched liquid sphere over a reflective floor, circled by a ring
+    // whose radius is the spectrum. Surface: three gyroid layers, micro bump,
+    // thin-film colour, studio reflection, AO.
+    name: "Orb", trails: 0.35, bloom: 1.0, scale: 0.75,
     frag: `float gyroid(vec3 p){ return dot(sin(p), cos(p.yzx)); }
     float lat(vec3 p){ return acos(clamp(p.y / max(length(p), 1e-4), -1., 1.)) / PI; }
     float map(vec3 p){
       float r = 1. + uSub * .1 + uShock * .18;
       float d = length(p) - r;
+      if (d > .6) return d; // far away: skip the detail
       vec3 q = p * (2.6 + uP.z) + vec3(0., uPhase * .7, uPhase * .3);
-      float g = gyroid(q) * (.06 + .14 * uEnergy) + gyroid(q * 2.7 + 1.3) * .025;
+      float g = gyroid(q) * (.06 + .14 * uEnergy) + gyroid(q * 2.7 + 1.3) * .03 + gyroid(q * 6.3 - 2.1) * .009;
       float sp = spec(lat(p));
       float ridges = sin(atan(p.z, p.x) * uP.x + uPhase * 2.) * sp * (.06 + .1 * uHighs);
       return (d + g + ridges) * .55;
     }
-    vec3 nrm(vec3 p){ vec2 e = vec2(.0015, -.0015);
+    vec3 nrm(vec3 p){ vec2 e = vec2(.0012, -.0012);
       return normalize(e.xyy * map(p + e.xyy) + e.yyx * map(p + e.yyx) + e.yxy * map(p + e.yxy) + e.xxx * map(p + e.xxx)); }
-    float ao(vec3 p, vec3 n){ float o = 0., s = 1.; for (int i = 1; i <= 4; i++){ float h = .06 * float(i); o += (h - map(p + n * h)) * s; s *= .6; } return clamp(1. - 2.2 * o, 0., 1.); }
+    float ao(vec3 p, vec3 n){ float o = 0., s = 1.; for (int i = 1; i <= 5; i++){ float h = .05 * float(i); o += (h - map(p + n * h)) * s; s *= .65; } return clamp(1. - 2.4 * o, 0., 1.); }
+    float march(vec3 ro, vec3 rd, int n, out float minD){
+      float t = 0.; minD = 1e3;
+      for (int i = 0; i < 96; i++){
+        if (i >= n) break;
+        float d = map(ro + rd * t);
+        minD = min(minD, d);
+        if (d < .0008 * (1. + t)) return t;
+        t += d; if (t > 9.) break;
+      }
+      return -1.;
+    }
+    vec3 shade(vec3 p, vec3 rd, bool cheap){
+      vec3 n = nrm(p);
+      vec3 bp = p * 24. + uPhase;
+      n = normalize(n + .05 * (.4 + uHighs) * vec3(gnoise(bp), gnoise(bp + 7.1), gnoise(bp + 3.7)));
+      vec3 l = normalize(vec3(.6, .8, .35));
+      float dif = max(dot(n, l), 0.), occ = cheap ? 1. : ao(p, n);
+      float spc = pow(max(dot(reflect(rd, n), l), 0.), 40.);
+      float fr = pow(1. - max(dot(n, -rd), 0.), 3.);
+      float band = spec(lat(p));
+      vec3 base = mix(uC1, uC2, smoothstep(.1, .9, dif * .8 + band * .5));
+      vec3 r = reflect(rd, n);
+      vec3 env = mix(uC0, uC2 * .8, smoothstep(-.15, .7, r.y)) + uC4 * pow(max(dot(r, l), 0.), 60.) * 1.5
+               + uC3 * smoothstep(.04, 0., abs(r.y - .05)) * .5;
+      // thin-film sheen: a hue shift with view angle, drawn from the palette
+      vec3 film = .5 + .5 * cos(6.2831 * (fr * .8 + dot(n, vec3(.2, .5, .3)) * .4 + band * .5 + vec3(0., .33, .67)));
+      vec3 sheen = mix(mix(uC2, uC3, film.x), uC4, film.y * .5);
+      vec3 c = base * (.16 + .75 * dif) * occ;
+      c = mix(c, env, .2 + .5 * fr);
+      c += sheen * fr * (.25 + .5 * band);
+      c += uC4 * spc * (.6 + uHighs) * occ;
+      c += uC4 * fr * uKick * .6;
+      return c;
+    }
     void main(){
       vec2 uv = sUv();
       float a = uP.y;
-      vec3 ro = vec3(sin(a) * 4.4, .9 * sin(a * .63), cos(a) * 4.4) * (1. - .07 * uKick);
-      vec3 fw = normalize(-ro), rt = normalize(cross(vec3(0., 1., 0.), fw)), up = cross(fw, rt);
+      vec3 ro = vec3(sin(a) * 4.6, .55 + .5 * sin(a * .63), cos(a) * 4.6) * (1. - .07 * uKick);
+      vec3 fw = normalize(vec3(0., -.25, 0.) - ro), rt = normalize(cross(vec3(0., 1., 0.), fw)), up = cross(fw, rt);
       vec3 rd = normalize(fw * 1.75 + rt * uv.x + up * uv.y);
-      float t = 0., minD = 1e3; bool hit = false;
-      for (int i = 0; i < 80; i++){
-        vec3 p = ro + rd * t; float d = map(p);
-        minD = min(minD, d);
-        if (d < .001 * t){ hit = true; break; }
-        t += d; if (t > 8.) break;
+      float minD; float t = march(ro, rd, 96, minD); bool hit = t > 0.;
+      vec3 c = mix(uC0, uC1 * .5, exp(-length(uv - vec2(0., .1)) * 1.8)) + uC2 * exp(-minD * 9.) * (.15 + .45 * uEnergy);
+
+      // reflective floor with a fine grid, a contact shadow and the orb mirrored in it
+      float fy = -1.55, tf = (fy - ro.y) / rd.y;
+      if (rd.y < 0. && (!hit || tf < t)){
+        vec3 fp = ro + rd * tf; vec2 xz = fp.xz;
+        vec2 gc = xz * 2., fw2 = fwidth(gc), gg = abs(fract(gc - .5) - .5);
+        float grid = max(1. - smoothstep(0., fw2.x * 1.5, gg.x), 1. - smoothstep(0., fw2.y * 1.5, gg.y));
+        vec2 gc2 = xz * 10., fw3 = fwidth(gc2), g2 = abs(fract(gc2 - .5) - .5);
+        float fine = max(1. - smoothstep(0., fw3.x * 1.5, g2.x), 1. - smoothstep(0., fw3.y * 1.5, g2.y)) * smoothstep(.6, .1, max(fw3.x, fw3.y));
+        float fade = exp(-length(xz) * .32);
+        vec3 fc = uC0 * 1.1 + uC1 * .22 * fade;
+        fc += uC2 * (grid * (.25 + .6 * uMids) + fine * .08) * fade;
+        vec3 rr = reflect(rd, vec3(0., 1., 0.));
+        float md2; float t2 = march(fp + rr * .02, rr, 56, md2);
+        if (t2 > 0.) fc = mix(fc, shade(fp + rr * (t2 + .02), rr, true), .4 * fade);
+        else fc += uC2 * exp(-md2 * 8.) * .2 * fade;
+        fc *= 1. - .75 * exp(-dot(xz, xz) * 1.1);
+        c = mix(c, fc, smoothstep(16., 5., tf));
       }
-      vec3 bg = mix(uC0, uC1 * .55, exp(-length(uv) * 1.8));
-      vec3 c = bg + uC2 * exp(-minD * 9.) * (.18 + .5 * uEnergy);
-      if (hit){
-        vec3 p = ro + rd * t, n = nrm(p), l = normalize(vec3(.6, .8, .35));
-        float dif = max(dot(n, l), 0.), occ = ao(p, n);
-        float spc = pow(max(dot(reflect(rd, n), l), 0.), 28.);
-        float fr = pow(1. - max(dot(n, -rd), 0.), 3.);
-        float band = spec(lat(p));
-        vec3 base = mix(uC1, uC2, smoothstep(.1, .9, dif * .8 + band * .5));
-        // a studio environment in the reflection: soft key light, horizon line, dark floor
-        vec3 r = reflect(rd, n);
-        float sky = smoothstep(-.15, .7, r.y);
-        vec3 env = mix(uC0, uC2 * .8, sky) + uC4 * pow(max(dot(r, l), 0.), 60.) * 1.5
-                 + uC3 * smoothstep(.04, 0., abs(r.y - .05)) * .5;
-        c = base * (.18 + .75 * dif) * occ;
-        c = mix(c, env, .25 + .55 * fr);
-        c += uC3 * spc * (.5 + uHighs) * occ;
-        c += uC4 * fr * (.15 + .9 * uKick);
-        c += uC3 * fr * band * .3;
+      if (hit) c = shade(ro + rd * t, rd, false);
+
+      // the spectrum ring: radius = frequency, brightness = level, fine grooves and a sweeping highlight
+      vec3 pn = normalize(vec3(.22 + .1 * sin(uQ.x), 1., .12));
+      float dn = dot(rd, pn);
+      if (abs(dn) > 1e-4){
+        float tp = -dot(ro, pn) / dn;
+        if (tp > 0. && (!hit || tp < t)){
+          vec3 q = ro + rd * tp; float rr2 = length(q), x = (rr2 - 1.5) / 1.15;
+          if (x > 0. && x < 1.){
+            float band = spec(x);
+            float groove = .65 + .35 * sin(rr2 * 260.);
+            float sweep = .55 + .45 * cos(atan(q.z, q.x) - uPhase * 3.);
+            float lanes = smoothstep(.0, .15, abs(fract(x * 16.) - .5) * 2.);
+            float al = (.08 + .85 * band) * groove * lanes * sweep * smoothstep(0., .04, x) * smoothstep(1., .96, x);
+            vec3 rc = mix(uC2, uC4, band * band) * (.4 + .9 * band);
+            c = mix(c, rc, clamp(al, 0., 1.));
+          }
+        }
       }
+      c *= 1. - .25 * smoothstep(.5, 1.2, length(uv));
       o = vec4(c, 1.);
     }`,
-    st: { phase: 0, orbit: 0.6, orbitV: 0.12, shock: 0, ridges: 6, zoom: 0 },
+    st: { phase: 0, orbit: 0.6, orbitV: 0.12, shock: 0, ridges: 6, zoom: 0, tilt: 0 },
     update(s, dt) {
       const st = this.st;
       st.phase += dt * (0.2 + s.mids * 0.5);
@@ -664,53 +760,65 @@ const SCENES = [
       if (s.drop) st.orbitV += 1.2;
       st.orbitV += (0.12 + s.energy * 0.15 - st.orbitV) * (1 - Math.exp(-dt * 1.2));
       st.orbit += st.orbitV * dt;
+      st.tilt += dt * 0.3;
       if (s.onKick) st.shock = Math.min(1, st.shock + 0.8 * s.onKick);
       st.shock *= Math.exp(-dt * 4);
       if (s.onBar) st.ridges = 3 + Math.floor(Math.random() * 8);
       st.zoom += ((s.centroid - 0.3) * 4 - st.zoom) * (1 - Math.exp(-dt / 2));
-      return { phase: st.phase, shock: st.shock, p: [st.ridges, st.orbit, st.zoom, 0] };
+      return { phase: st.phase, shock: st.shock, p: [st.ridges, st.orbit, st.zoom, 0], q: [st.tilt, 0, 0, 0] };
     },
   },
   {
-    name: "Tunnel", trails: 0.6, bloom: 1.1, scale: 1,
+    // A tunnel of panels: each column is a frequency, loud columns light more panels.
+    name: "Tunnel", trails: 0.55, bloom: 1.1, scale: 1,
     frag: `void main(){
       vec2 uv = sUv() * rot(uP.y);
       float r = length(uv) + 1e-3, a = atan(uv.y, uv.x);
       float z = .4 / r + uPhase;
+      float depth = clamp(r * 1.7, 0., 1.);
       float m = abs(a / PI);
       float sp = spec(m);
-      float ring = fract(z * 1.4);
-      float line = smoothstep(.0, .025, ring) * smoothstep(.13, .03, ring);
-      float spokes = pow(.5 + .5 * cos(a * 10. + z * uP.x), 10.);
-      float depth = clamp(r * 1.7, 0., 1.);
-      float pulse = exp(-uBeat * 6.);
-      vec3 c = mix(uC0, uC1, depth * .7);
-      c += uC2 * line * (.3 + .9 * sp) * depth;
-      c += uC3 * spokes * (.08 + .5 * uMids) * depth * depth;
-      c += uC3 * sp * depth * depth * .25 * smoothstep(.15, .6, ring);
-      c += uC4 * (uKick * .9) * line * depth;
-      c += uC3 * exp(-r * 10.) * (.25 + uEnergy + pulse * .4);
+      vec2 w = vec2((a / PI + 1.) * 16., z * 3.);
+      vec2 id = floor(w), f = fract(w);
+      float hs = h21(id + vec2(0., floor(uP.z) * 31.));
+      float seam = min(min(f.x, 1. - f.x), min(f.y, 1. - f.y));
+      float px = fwidth(w.x) + fwidth(w.y);
+      float edge = 1. - smoothstep(0., px * 1.2, seam - .02);
+      float inset = smoothstep(.06, .1, seam);
+      float tex = gnoise(vec3(w * vec2(3., 2.), floor(uP.z))) * .5 + .5;
+      float lit = step(1. - sp * .95, hs) * inset;
+      // fine ribbing inside lit panels
+      float rib = .75 + .25 * sin(f.y * 40.);
+      vec3 c = mix(uC0, uC1, depth * .8) * (.55 + .6 * tex);
+      c += uC2 * edge * depth * (.18 + .5 * uMids);
+      c += mix(uC3, uC4, hs * hs) * lit * rib * depth * (.3 + .9 * sp);
+      float ring = fract(z * .7 - uBeat * .0);
+      float line = smoothstep(0., .02, ring) * smoothstep(.07, .02, ring);
+      c += uC4 * line * depth * (.15 + .9 * uKick);
+      c += uC3 * exp(-abs(fract(z * .25 + uBeat) - .5) * 40.) * depth * .25 * uQ.x;
+      float core = exp(-r * 9.);
+      c = mix(uC0 * .6 + uC3 * core * (.4 + uEnergy), c, smoothstep(.02, .3, r));
+      c *= 1. - .25 * smoothstep(.6, 1.3, r);
       o = vec4(c, 1.);
     }`,
-    st: { phase: 0, twist: 3, roll: 0, rollV: 0 },
+    st: { phase: 0, twist: 3, roll: 0, rollV: 0, bar: 0 },
     update(s, dt) {
       const st = this.st;
-      st.phase += dt * (0.35 + s.energy * 1.1);
-      if (s.onKick) { st.phase += 0.12 * s.onKick; st.rollV += (Math.random() < 0.5 ? -1 : 1) * 0.9 * s.onKick; }
+      st.phase += dt * (0.3 + s.energy * 0.9);
+      if (s.onKick) { st.phase += 0.08 * s.onKick; st.rollV += (Math.random() < 0.5 ? -1 : 1) * 0.6 * s.onKick; }
       if (s.drop) st.phase += 1.5;
+      if (s.onBar || s.drop) st.bar++;
       st.rollV *= Math.exp(-dt * 2); st.roll += st.rollV * dt;
-      st.twist += ((2 + s.centroid * 10) - st.twist) * (1 - Math.exp(-dt / 2));
-      return { phase: st.phase, p: [st.twist, st.roll, 0, 0] };
+      return { phase: st.phase, p: [0, st.roll, st.bar, 0], q: [s.bpm ? 1 : 0, 0, 0, 0] };
     },
   },
   {
-    // Raymarched flight down a corridor carved through a folded fractal,
-    // with volumetric glow gathered along each ray.
-    name: "Lattice", trails: 0.5, bloom: 1.1, scale: 0.6,
+    // Flight down a corridor through a tiled Menger-style sponge, lit by lamps that pulse with the beat.
+    name: "Lattice", trails: 0.45, bloom: 1.1, scale: 0.7,
     frag: `float de(vec3 p){
-      vec3 q = mod(p * .5 + 1., 2.) - 1.; // tile space with sponge cubes
+      vec3 q = mod(p * .5 + 1., 2.) - 1.;
       float s = 2.;
-      for (int i = 0; i < 4; i++){
+      for (int i = 0; i < 5; i++){
         q = abs(q);
         if (q.x < q.y) q.xy = q.yx;
         if (q.x < q.z) q.xz = q.zx;
@@ -721,36 +829,57 @@ const SCENES = [
         s *= 3.;
       }
       float frac = (length(max(abs(q) - 1., 0.)) - .02) / s * 2.;
-      return max(frac, .55 + .08 * sin(p.z * .7) - length(p.xy)); // keep a corridor open
+      return max(frac, .55 + .08 * sin(p.z * .7) - length(p.xy));
     }
-    vec3 nrm(vec3 p){ vec2 e = vec2(.002, -.002);
+    vec3 nrm(vec3 p, float t){ vec2 e = vec2(.0008 * (1. + t), -.0008 * (1. + t));
       return normalize(e.xyy * de(p + e.xyy) + e.yyx * de(p + e.yyx) + e.yxy * de(p + e.yxy) + e.xxx * de(p + e.xxx)); }
+    float ao(vec3 p, vec3 n){ float o = 0., s = 1.; for (int i = 1; i <= 5; i++){ float h = .03 * float(i); o += (h - de(p + n * h)) * s; s *= .7; } return clamp(1. - 3. * o, 0., 1.); }
+    vec3 lampPos(float k){ return vec3(.18 * sin(k * 1.7), .22 * cos(k * 1.3), k * 4. + 2.); }
     void main(){
       vec2 uv = sUv();
       vec3 ro = vec3(.15 * sin(uPhase * .7), .12 * cos(uPhase * .5), uPhase);
       vec3 rd = normalize(vec3(uv * rot(uP.z), 1.35));
       rd.xz *= rot(.12 * sin(uPhase * .21)); rd.yz *= rot(.08 * sin(uPhase * .17));
       float t = .05, glow = 0.; int steps = 0; bool hit = false;
-      for (int i = 0; i < 96; i++){
+      for (int i = 0; i < 120; i++){
         float d = de(ro + rd * t);
-        glow += .0035 / (1. + d * d * 3000.);
-        if (d < .0012 * t){ hit = true; break; }
+        glow += .003 / (1. + d * d * 3000.);
+        if (d < .0009 * t){ hit = true; break; }
         t += d * .9; steps = i;
-        if (t > 14.) break;
+        if (t > 16.) break;
       }
-      float fog = exp(-t * .2);
+      float pulse = 1. + 1.6 * exp(-uBeat * 5.) * uQ.y + uKick * .8;
       vec3 c = uC0;
       if (hit){
-        vec3 p = ro + rd * t, n = nrm(p);
-        float occ = pow(1. - float(steps) / 96., 1.5);
-        float dif = max(dot(n, -rd), 0.);
-        float rim = pow(1. - dif, 4.);
-        float band = spec(fract(p.z * .25));
-        vec3 base = mix(uC1, uC2, occ * occ);
-        c = base * (.2 + .9 * dif) * occ + uC3 * rim * (.2 + .7 * band);
-        c += uC4 * pow(dif, 30.) * (.3 + uHighs);
+        vec3 p = ro + rd * t, n = nrm(p, t);
+        float occ = .35 + .65 * ao(p, n) * (1. - float(steps) / 200.);
+        float tex = gnoise(p * 22.) * .5 + .5;
+        vec3 base = mix(uC1, uC2, occ) * (.7 + .4 * tex);
+        vec3 lightSum = vec3(0.);
+        float k0 = floor((p.z - 2.) / 4.);
+        for (int j = 0; j < 3; j++){
+          float k = k0 + float(j) - .0;
+          vec3 lp = lampPos(k), ld = lp - p;
+          float d2 = dot(ld, ld); ld *= inversesqrt(d2);
+          float lv = (1.2 + 2.2 * spec(fract(k * .137))) * pulse / (1. + d2 * .7);
+          float dif = max(dot(n, ld), 0.);
+          float spc = pow(max(dot(reflect(rd, n), ld), 0.), 32.);
+          lightSum += (uC3 * dif * .9 + uC4 * spc * (.6 + uHighs)) * lv;
+        }
+        float rim = pow(1. - max(dot(n, -rd), 0.), 4.);
+        c = base * (.3 + lightSum) * occ + uC3 * rim * .35 * occ;
       }
-      c = mix(uC0, c, fog);
+      c = mix(uC0, c, exp(-t * .12));
+      // lamp halos seen through the corridor
+      float kc = floor((ro.z - 2.) / 4.);
+      for (int j = 0; j < 4; j++){
+        vec3 lp = lampPos(kc + float(j)), v = lp - ro;
+        float along = dot(v, rd);
+        if (along > 0. && along < t + .2){
+          float d = length(v - rd * along);
+          c += uC4 * exp(-d * 60.) * pulse * .9 + uC3 * exp(-d * 9.) * .12 * pulse;
+        }
+      }
       c += uC3 * glow * (.25 + .9 * uEnergy) + uC4 * glow * uKick * .8;
       c *= 1. - .3 * smoothstep(.4, 1.2, length(uv));
       o = vec4(c, 1.);
@@ -758,38 +887,61 @@ const SCENES = [
     st: { phase: 0, speed: 0.6, fold: 0, twist: 0, twistT: 0, roll: 0 },
     update(s, dt) {
       const st = this.st;
-      st.speed += ((0.45 + s.energy * 1.6) - st.speed) * (1 - Math.exp(-dt * 2));
+      st.speed += ((0.4 + s.energy * 1.4) - st.speed) * (1 - Math.exp(-dt * 2));
       st.phase += dt * st.speed;
-      if (s.onKick) st.phase += 0.05 * s.onKick;
+      if (s.onKick) st.phase += 0.04 * s.onKick;
       if (s.drop) { st.phase += 2; st.twistT += 0.35; }
       st.fold += dt * (0.1 + s.mids * 0.3);
       if (s.onBar) st.twistT += (Math.random() - 0.5) * 0.12;
       st.twist += (st.twistT - st.twist) * (1 - Math.exp(-dt * 3));
       st.roll += dt * 0.05 * (1 + s.highs);
-      return { phase: st.phase, p: [st.fold, st.twist, st.roll, 0] };
+      return { phase: st.phase, p: [st.fold, st.twist, st.roll, 0], q: [0, s.bpm ? 1 : 0, 0, 0] };
     },
   },
   {
-    name: "Plate", trails: 0.35, bloom: 0.6, scale: 1,
+    // A vibrating plate: sand settles on the nodal lines of the current mode.
+    name: "Plate", trails: 0.3, bloom: 0.6, scale: 1,
     frag: `float ch(vec2 p, float n, float m){ return cos(n * PI * p.x) * cos(m * PI * p.y) - cos(m * PI * p.x) * cos(n * PI * p.y); }
     void main(){
       vec2 uv = sUv() * 2.2;
       float box = max(abs(uv.x), abs(uv.y));
       vec2 p = uv * .5 + .5;
-      p += (vec2(h21(gl_FragCoord.xy + uTime), h21(gl_FragCoord.yx - uTime)) - .5) * uHighs * .006;
+      p += (vec2(h21(gl_FragCoord.xy + uTime), h21(gl_FragCoord.yx - uTime)) - .5) * uHighs * .004;
       float f = mix(ch(p, uP.x, uP.y), ch(p, uP.z, uP.w), uQ.x);
       float amp = .55 + uSub * .9 + uShock;
       float node = exp(-abs(f) * 10. / amp);
-      float grainSize = max(1., uRes.y / 520.);
-      float g = h21(floor(gl_FragCoord.xy / grainSize));
-      float sand = smoothstep(.45, .95, node + (g - .5) * .55);
-      vec3 plate = mix(uC1, uC0, smoothstep(.0, 1.1, length(uv)));
-      vec3 c = mix(plate, uC3, sand * .92);
-      c += uC4 * sand * uKick * .4;
-      c += uC2 * exp(-abs(f) * 2.5) * .12 * (.3 + uEnergy);
+      // round grains, each with its own tone and a small highlight
+      float gs = max(1.5, uRes.y / 560.);
+      float g = 0., g2 = 0., disc = 0., hl = 0.;
+      for (int k = 0; k < 2; k++){
+        vec2 gp = (gl_FragCoord.xy * rot(float(k) * .61) + float(k) * 37.3) / gs;
+        vec2 gid = floor(gp), gf = fract(gp) - .5;
+        float a1 = h21(gid + float(k) * 91.), a2 = h21(gid + 17.3), a3 = h21(gid + 41.7);
+        vec2 jit = (vec2(a2, a3) - .5) * .25;
+        float rad = .4 + .12 * a3;
+        float dk = smoothstep(rad, rad - .14, length(gf - jit));
+        if (dk > disc){ disc = dk; g = a1; g2 = a2; hl = smoothstep(.18, .0, length(gf - jit + vec2(.13, -.13))); }
+      }
+      float sand = smoothstep(.45, .95, node + (g - .5) * .55) * disc;
+      float stray = step(.992 - uEnergy * .01, g) * disc * (1. - sand); // loose grains still bouncing
+      // brushed plate with a soft vignette
+      float brush = gnoise(vec3(uv.x * 1.5, uv.y * 140., 1.)) * .5 + .5;
+      vec3 plate = mix(uC1, uC0, smoothstep(.0, 1.2, length(uv))) * (.8 + .35 * brush);
+      plate += uC2 * (.5 + .5 * cos(f * 30.)) * .04 * (.3 + uEnergy);
+      vec3 grainC = mix(uC3 * .75, uC4, g2 * g2) * (.7 + .3 * g);
+      vec3 c = mix(plate, grainC, sand * .95);
+      c += uC4 * hl * sand * (.25 + .5 * uKick);
+      c = mix(c, uC3 * .8, stray * .8);
+      // centre mount
+      float cr = length(uv);
+      c = mix(c, uC1 * 1.4, smoothstep(.055, .045, cr));
+      c += uC3 * smoothstep(.006, .0, abs(cr - .05)) * .5;
+      c += uC4 * smoothstep(.02, .0, length(uv - vec2(-.012, .012))) * .3;
+      // edge bevel and frame
       float edge = smoothstep(1.0, 1.006, box);
-      c = mix(c, uC0 * .6, edge);
-      c += uC2 * .35 * smoothstep(.012, .0, abs(box - 1.003)) * (.3 + uKick);
+      c = mix(c, uC0 * .5, edge);
+      c += uC2 * .4 * smoothstep(.01, .0, abs(box - 1.003)) * (.3 + uKick);
+      c += uC1 * .25 * smoothstep(.03, .0, abs(box - 1.04));
       o = vec4(c, 1.);
     }`,
     st: { a: [3, 5], b: [3, 5], mix: 1, since: 0, shock: 0 },
@@ -797,10 +949,9 @@ const SCENES = [
       const st = this.st;
       st.since += dt;
       if (st.mix < 1) st.mix = Math.min(1, st.mix + dt / 0.55);
-      // On a tempo: change mode on the bar. Without one: on a kick, at most every 1.4 s.
       const want = s.bpm ? s.onBar || s.drop : (s.onKick && st.since > 1.4) || st.since > 7;
       if (want && st.mix >= 1) {
-        const base = 1 + Math.round(s.centroid * 7); // brighter music, denser modes
+        const base = 1 + Math.round(s.centroid * 7);
         let n = clamp(base + Math.floor(Math.random() * 3), 1, 10), m = clamp(n + 1 + Math.floor(Math.random() * 4), 2, 13);
         if (Math.random() < 0.5) [n, m] = [m, n];
         st.a = st.b; st.b = [n, m]; st.mix = 0; st.since = 0;
@@ -811,26 +962,35 @@ const SCENES = [
     },
   },
   {
-    name: "Folds", trails: 0.85, bloom: 0.7, scale: 1,
+    // Kaleidoscopic folds: line colour says which fold drew it, hairlines trace the second axis.
+    name: "Folds", trails: 0.6, bloom: 0.5, scale: 1,
     frag: `void main(){
       vec2 uv = sUv();
       vec2 p = uv * (1.3 - .25 * uKick) * rot(uPhase * .25);
       float px = 1.3 / uRes.y;
-      float sc = 1., trap = 1e3, glow = 0.;
-      for (int i = 0; i < 9; i++){
+      float sc = 1., trapX = 1e3, trapY = 1e3, trapP = 1e3, glow = 0., idx = 0.;
+      for (int i = 0; i < 10; i++){
         p = abs(p) - vec2(.5 + .16 * sin(uP.x), .28 + .12 * uSub);
         p *= rot(uP.y + float(i) * .19 + uPhase * .1);
         p *= 1.3; sc *= 1.3;
-        float d = abs(p.x) / sc;
-        trap = min(trap, d);
+        float dx = abs(p.x) / sc;
+        if (dx < trapX){ trapX = dx; idx = float(i); }
+        trapY = min(trapY, abs(p.y) / sc);
+        trapP = min(trapP, length(p - vec2(.4, 0.)) / sc);
         glow += exp(-length(p) * 2.) / float(i + 2);
       }
-      float line = exp(-trap / (1.6 * px));
-      float halo = exp(-trap * 40.);
-      vec3 c = uC0 + uC1 * glow * .22;
-      c += uC2 * halo * halo * (.18 + .4 * uMids);
-      c += uC3 * line * (.45 + .8 * uHighs);
-      c += uC4 * line * uKick * .9;
+      float ci = idx / 9.;
+      float line = exp(-trapX / (1.3 * px));
+      float hair = exp(-trapY / (.9 * px)) * .3;
+      float halo = exp(-trapX * 45.);
+      float dots = exp(-trapP / (2.5 * px));
+      vec3 lc = mix(mix(uC2, uC3, smoothstep(0., .5, ci)), uC4, smoothstep(.5, 1., ci));
+      vec3 c = uC0 + uC1 * glow * .1;
+      c += uC2 * halo * halo * (.08 + .25 * uMids);
+      c += lc * line * (.3 + .5 * uHighs);
+      c += uC3 * hair * .45 * (.3 + .5 * uMids);
+      c += uC4 * dots * (.15 + .6 * uKick);
+      c += uC4 * line * uKick * .35;
       c *= 1. - .35 * smoothstep(.5, 1.3, length(uv));
       o = vec4(c, 1.);
     }`,
@@ -847,36 +1007,55 @@ const SCENES = [
     },
   },
   {
-    name: "Scope", trails: 0.5, bloom: 0.8, scale: 1,
+    // Analyser: 64 segmented bars with peak caps on a polar grid, a mirrored
+    // inner spectrum, a 128-point waveform ring and a beat clock.
+    name: "Scope", trails: 0.45, bloom: 0.8, scale: 1,
     frag: `void main(){
       vec2 uv = sUv();
       float r = length(uv), a = atan(uv.y, uv.x);
       float m = abs(a / PI);
+      float px = 1. / uRes.y;
       float fb = m * ${SPEC}.;
       int b = int(min(fb, ${SPEC - 1}.));
       float cell = fract(fb);
-      float sp = uSpec[b];
-      float r0 = .27;
-      float len = .015 + sp * .3;
-      float inBar = step(r0, r) * step(r, r0 + len) * smoothstep(.1, .2, cell) * smoothstep(.9, .8, cell);
-      float seg = step(.35, fract((r - r0) * 70.));
-      float hgt = clamp((r - r0) / .3, 0., 1.);
-      vec3 c = uC0 + uC1 * .5 * smoothstep(.75, .0, r);
-      c += mix(uC2, uC3, hgt) * inBar * seg;
-      c += uC4 * inBar * smoothstep(len - .02, len, r - r0) * .9;
-      float w = uWave[int(clamp(m * ${WAVE - 1}., 0., ${WAVE - 1}.))];
-      float ring = .2 + w * .1 * (1. + uEnergy);
-      float px = 1. / uRes.y;
-      c += uC3 * exp(-abs(r - ring) / (1.4 * px)) * .9;
-      c += uC2 * exp(-abs(r - ring) * 40.) * .25;
-      float kr = .6 + uQ.x * .5;
+      float cw = fwidth(fb) * 1.5;
+      float gap = smoothstep(.12, .12 + cw, cell) * smoothstep(.88, .88 - cw, cell);
+      float sp = specAt(b), pk = holdAt(b);
+      float r0 = .3, span = .3;
+      float len = .01 + sp * span;
+      float hgt = clamp((r - r0) / span, 0., 1.);
+      float inBar = step(r0, r) * step(r, r0 + len) * gap;
+      float seg = smoothstep(.3, .36, fract((r - r0) * 90.));
+      vec3 c = uC0 + uC1 * .45 * smoothstep(.8, .0, r);
+      // polar grid: rings every 6 dB, spokes every 8 bars
+      float rg = abs(fract((r - r0) / span * 8.) - .5) * 2.;
+      float ringLine = (1. - smoothstep(.0, fwidth((r - r0) / span * 8.) * 3., 1. - rg)) * step(r0, r) * step(r, r0 + span);
+      float spk = abs(fract(m * 8.) - .5) * 2.;
+      float spoke = (1. - smoothstep(.0, fwidth(m * 8.) * 2., 1. - spk)) * step(r0 - .02, r) * step(r, r0 + span + .02);
+      c += uC1 * (ringLine * .35 + spoke * .5);
+      c += mix(uC2, uC3, hgt) * inBar * seg * (.6 + .5 * hgt);
+      c += uC4 * gap * exp(-abs(r - (r0 + .012 + pk * span)) / (1.2 * px)) * .9;
+      // mirrored inner spectrum, dim
+      float inner = step(r0 - .01 - sp * .09, r) * step(r, r0 - .01) * gap;
+      c += uC2 * inner * .35 * smoothstep(r0 - .1, r0, r);
+      // waveform ring
+      float w = wave(m);
+      float ring = .19 + w * .12 * (1. + uEnergy);
+      c += uC3 * exp(-abs(r - ring) / (1.2 * px)) * .95;
+      c += uC2 * exp(-abs(r - ring) * 45.) * .22;
+      c += uC1 * exp(-abs(r - .19) / (1. * px)) * .25;
+      // kick shock ring
+      float kr = .64 + uQ.x * .45;
       c += uC4 * exp(-abs(r - kr) / (2. * px)) * (1. - uQ.x) * uQ.y;
-      // beat clock: four ticks around the outside, the current one lit
+      // beat clock: four arcs, the current beat lit
       float tick = floor(mod(-a / (PI * .5) + 4.25, 4.));
       float onTick = step(abs(tick - uQ.z), .5) * uQ.w;
       float tickArc = smoothstep(.06, .0, abs(fract(-a / (PI * .5) + .25) - .5) - .2);
-      c += mix(uC1, uC4, onTick) * exp(-abs(r - .66) / (1.5 * px)) * tickArc * (.35 + .65 * onTick);
-      c += uC4 * exp(-r * 18.) * (.15 + uKick);
+      c += mix(uC1, uC4, onTick) * exp(-abs(r - .68) / (1.5 * px)) * tickArc * (.35 + .65 * onTick);
+      // fine outer scale
+      float tk = abs(fract(m * 64.) - .5) * 2.;
+      c += uC1 * (1. - smoothstep(0., fwidth(m * 64.) * 2., 1. - tk)) * step(.705, r) * step(r, .72) * .6;
+      c += uC4 * exp(-r * 18.) * (.12 + uKick);
       o = vec4(c, 1.);
     }`,
     st: { ring: 1, hit: 0 },
@@ -913,8 +1092,8 @@ void main(){
   float front = uT * 1.3 - .15;
   float m = smoothstep(n - .07, n + .07, front);
   vec3 a = texture(uA, vUv * uSA).rgb, b = texture(uB, vUv * uSB).rgb;
-  float edge = smoothstep(.09, 0., abs(front - n)) * step(.001, uT) * step(uT, .999);
-  o = vec4(mix(a, b, m) + uEdge * edge * .9, 1.);
+  float edge = smoothstep(.035, 0., abs(front - n)) * step(.001, uT) * step(uT, .999);
+  o = vec4(mix(a, b, m) + uEdge * edge * .3, 1.);
 }`;
 const FEEDBACK = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 o;
@@ -1042,8 +1221,7 @@ function renderScene(idx, st, tgt, d, now) {
     gl.uniform1f(p.u("uAir"), d.air); gl.uniform1f(p.u("uEnergy"), d.energy);
     gl.uniform4fv(p.u("uP"), st.p || [0, 0, 0, 0]);
     gl.uniform4fv(p.u("uQ"), st.q || [0, 0, 0, 0]);
-    gl.uniform1fv(p.u("uSpec"), d.spec);
-    gl.uniform1fv(p.u("uWave"), d.wave);
+    bind(p, "uData", 0, dataTarget);
     ["uC0", "uC1", "uC2", "uC3", "uC4"].forEach((n, i) => gl.uniform3fv(p.u(n), palNow[i]));
   }, vw, vh);
   return [vw / tgt.w, vh / tgt.h];
@@ -1126,6 +1304,7 @@ function frame(nowMs) {
     palNow = palFrom.map((c, i) => c.map((x, j) => x + (to[i][j] - x) * e));
   }
 
+  uploadData(s);
   // 1. scene(s): both run while a crossfade is in progress
   const sc = SCENES[cur];
   const sA = renderScene(cur, sc.update(d, dt) || {}, rt.a, d, now);
@@ -1357,6 +1536,7 @@ if (!gl) {
   document.querySelector(".start .row").hidden = true;
 } else {
   try {
+    initData();
     progs = { mix: program(MIX), feedback: program(FEEDBACK), bright: program(BRIGHT), blur: program(BLUR), finish: program(FINISH) };
     sceneProgs = SCENES.map((s) => program(HEAD + s.frag));
     canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); location.reload(); });
