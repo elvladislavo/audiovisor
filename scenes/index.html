@@ -1596,6 +1596,9 @@ if (!gl) {
 } else {
   try {
     initData();
+    // Open on a fresh random palette, shown straight away (no fade from a fixed one).
+    setPalette(RANDOM, true);
+    palNow = palTo.map((c) => c.slice()); palT = 1;
     progs = { mix: program(MIX), feedback: program(FEEDBACK), bright: program(BRIGHT), blur: program(BLUR), finish: program(FINISH) };
     sceneProgs = SCENES.map((s) => program(HEAD + s.frag));
     canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); location.reload(); });
