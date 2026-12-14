@@ -1117,6 +1117,11 @@ function randomPalette() {
   return { name: "Random · " + sc.name, c: L.map((l, i) => oklchToHex(l, C[i], (base + sc.h[i]) % 360)) };
 }
 let randomPal = null;
+// While Random is selected, a new palette rolls in after a random wait.
+const RAND_MIN = 4, RAND_MAX = 16;
+// Wall-clock time, so a slow frame rate never stretches the wait.
+const nextRandAt = () => performance.now() / 1000 + RAND_MIN + Math.random() * (RAND_MAX - RAND_MIN);
+let randAt = nextRandAt(), palDur = 0.8;
 
 /* --- post shaders */
 // Crossfade: the new scene eats the old one along a noise front with a lit edge.
@@ -1300,7 +1305,8 @@ function setPalette(i, quiet) {
     $("randSw").title = p.name + " (C to roll again)";
     if (!quiet) toast(p.name);
   }
-  palFrom = palNow.map((c) => c.slice()); palTo = p.c.map(hex); palT = 0;
+  palFrom = palNow.map((c) => c.slice()); palTo = p.c.map(hex); palT = 0; palDur = 0.8;
+  randAt = nextRandAt(); // any change restarts the wait
   document.querySelectorAll("#pals .sw").forEach((b, j) => b.setAttribute("aria-checked", String(j === pal)));
 }
 function setMirror(i) {
@@ -1342,6 +1348,10 @@ function frame(nowMs) {
 
   const s = analyse(dt, now);
   autopilot(s, dt);
+  // Random colours drift on their own: after the wait, on the next beat if there is a tempo.
+  if (pal === RANDOM) {
+    if (now >= randAt && (!s.bpm || s.onBeat)) { setPalette(RANDOM, true); palDur = 1.5; }
+  }
   // Drive scales the reaction, not the measurement.
   const g = 0.3 + 1.4 * K.drive.v;
   const d = { ...s, kick: Math.min(1.2, s.kick * g), sub: Math.min(1.2, s.sub * g), mids: Math.min(1.2, s.mids * g),
@@ -1350,7 +1360,7 @@ function frame(nowMs) {
   readouts(s);
 
   if (palT < 1) {
-    palT = Math.min(1, palT + dt / 0.8);
+    palT = Math.min(1, palT + dt / palDur);
     const e = smooth(palT);
     palNow = palFrom.map((c, i) => c.map((x, j) => x + (palTo[i][j] - x) * e));
   }
