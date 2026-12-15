@@ -27,12 +27,12 @@ try {
   const api = await mod.setup({ THREE, renderer, scene, camera, width, height, meta, asset: p => '/assets/' + p });
   const cam = () => api?.camera || camera;
   window.__meta = meta;
-  window.__frame = t => {
-    api?.update?.(t);
+  window.__frame = async t => {                                   // async: update() may return a promise (e.g. per-frame texture loads)
+    await api?.update?.(t);
     if (api?.render) api.render(t); else renderer.render(scene, cam());
     return renderer.domElement.toDataURL('image/png');
   };
-  window.__frame(0);
+  await window.__frame(0);
   window.__ready = true;
 } catch (e) {
   window.__error = (e && e.stack) || String(e);
